@@ -19,7 +19,7 @@
 import { existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ConfigField, PluginEntry } from '@open-artifact/host-plugin';
 import { checkPlugin } from '@open-artifact/host-plugin/contract';
@@ -248,7 +248,8 @@ export function storedUse(use: string, file: string, dataDir: string, cwd: strin
   if (!existsSync(path)) throw new PluginConfigError([`there is no file ${path}.`]);
   const data = resolve(dataDir);
   if (isInside(resolve(file), data) && isInside(path, data)) {
-    const from = relative(dirname(resolve(file)), path);
+    // Written with `/` (Windows' `relative` writes `\`): a list file that moves between machines must name the same file.
+    const from = relative(dirname(resolve(file)), path).split(sep).join('/');
     return from.startsWith('../') ? from : `./${from}`;
   }
   return path;

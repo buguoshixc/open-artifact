@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { testStorage } from './sqlite.ts';
@@ -47,7 +47,8 @@ function folderFiles(dir: string): Record<string, Uint8Array> {
       if (machineState(name, at === dir)) continue;
       const path = join(at, name);
       if (statSync(path).isDirectory()) walk(path);
-      else out[relative(dir, path)] = readFileSync(path);
+      // An artifact's paths are `/`-separated wherever this runs (`relative` writes `\` on Windows).
+      else out[relative(dir, path).split(sep).join('/')] = readFileSync(path);
     }
   };
   walk(dir);

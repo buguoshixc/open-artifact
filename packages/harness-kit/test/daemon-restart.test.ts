@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
 import { createHarness, readDaemon, restartDaemon } from '../src/index.ts';
 import { startFakeDaemon } from '../src/testing.ts';
@@ -35,7 +35,8 @@ function setup(): { home: string; bin: string; env: NodeJS.ProcessEnv } {
   const home = join(dir, 'home');
   homes.push(home);
   const bin = join(dir, 'open-artifact.mjs');
-  writeFileSync(bin, `import { startFakeDaemon } from ${JSON.stringify(TESTING)};\nawait startFakeDaemon({ home: process.env.OPEN_ARTIFACT_HOME });\n`);
+  // A file:// URL: a Windows path cannot be an import specifier.
+  writeFileSync(bin, `import { startFakeDaemon } from ${JSON.stringify(pathToFileURL(TESTING).href)};\nawait startFakeDaemon({ home: process.env.OPEN_ARTIFACT_HOME });\n`);
   const env: NodeJS.ProcessEnv = { ...process.env, OPEN_ARTIFACT_HOME: home };
   delete env.OPEN_ARTIFACT_DAEMON_BIN;
   return { home, bin, env };

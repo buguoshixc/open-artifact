@@ -132,8 +132,15 @@ for (const mode of ['process', 'threads'] as const) {
       assert.equal(process.env.CHANGED_BY_CHILD, undefined);
       await until(() => output().includes('to stdout') && output().includes('to stderr'), 5000);
       child.stop(5000);
-      assert.deepEqual(await exit, [7, null]);
-      assert.equal(readFileSync(`${out}.stopped`, 'utf8'), 'yes');
+      if (process.platform === 'win32' && mode === 'process') {
+        // Windows has no SIGTERM a child can catch: the stop ends it there and then, and no handler runs. A thread is
+        // told in a message, so it stops the way it does everywhere.
+        assert.deepEqual(await exit, [null, 'SIGTERM']);
+        assert.equal(existsSync(`${out}.stopped`), false);
+      } else {
+        assert.deepEqual(await exit, [7, null]);
+        assert.equal(readFileSync(`${out}.stopped`, 'utf8'), 'yes');
+      }
       assert.equal(child.ended, true);
     });
 
@@ -149,7 +156,9 @@ for (const mode of ['process', 'threads'] as const) {
       await until(() => stubborn.output().includes('up'), 10_000);
       stubborn.child.stop(200);
       const [code, signal] = await stubborn.exit;
-      assert.ok(mode === 'threads' ? code === 1 : signal === 'SIGKILL', `${code} ${signal}`);
+      // Windows ends it at once, with no SIGTERM to ignore and so nothing to force after the grace.
+      const ended = mode === 'threads' ? code === 1 : process.platform === 'win32' ? signal === 'SIGTERM' : signal === 'SIGKILL';
+      assert.ok(ended, `${code} ${signal}`);
     });
 
     test('a missing script fails its start', async () => {

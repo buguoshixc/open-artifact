@@ -30,7 +30,7 @@ import { bootOf, makeApp, OWNER_KEY, type SiteTestApp } from './site-app-fixture
 import { fakeD1 } from './d1-fake.ts';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
-const hooks = fileURLToPath(new URL('./site-app-hooks.ts', import.meta.url));
+const hooks = new URL('./site-app-hooks.ts', import.meta.url).href;
 const FAKE_TOKEN_TESTS = ['editor, commenter, viewer: their own role and user', 'link guest: their link role, no user', 'anonymous on a public artifact: viewer, no user'];
 /**
  * Plugin tests that reach past the requests: a removal hook set on the test's context (the Worker's rooms delete the
@@ -53,7 +53,7 @@ const CORE_SUITES: Record<string, number> = { 'app-security': 10, 'app-share': 1
 for (const [suite, least] of Object.entries(CORE_SUITES)) {
   test(`the core's ${suite} tests pass against the Worker`, () => {
     const skip = [...FAKE_TOKEN_TESTS, ...NODE_ONLY_PLUGIN_TESTS];
-    const args = ['--import', hooks, '--test', '--test-reporter=tap', ...skip.map((name) => `--test-skip-pattern=^${name}$`), join(repo, `packages/host/test/${suite}.test.ts`)];
+    const args = ['--import', hooks, '--test', '--test-reporter=tap', ...skip.map((name) => `--test-skip-pattern=^${name}$`), `packages/host/test/${suite}.test.ts`];
     const { NODE_TEST_CONTEXT: _, ...env } = process.env;
     const child = spawnSync(process.execPath, args, { cwd: repo, encoding: 'utf8', env, timeout: 120_000 });
     const output = `${child.stdout}\n${child.stderr}`;

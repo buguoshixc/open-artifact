@@ -10,7 +10,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { appendFileSync, cpSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync, writeSync, closeSync, type Dirent, type FSWatcher } from 'node:fs';
+import { appendFileSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync, writeSync, closeSync, type Dirent, type FSWatcher } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { userInfo } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -85,6 +85,7 @@ import {
   siteTypePagePath,
 } from '@open-artifact/protocol';
 import { archiveEntries, sendArchive as sendFolderArchive, zipBytes } from '@open-artifact/server-sdk/zip';
+import { copyTree } from './copy-tree.ts';
 import { DATA_TYPE, DataRefresher } from './data-refresh.ts';
 import { HarnessHub, systemBrowse, systemLaunchDesktop, type PollParams } from './harness.ts';
 import { embedOrigins, remoteOf, type ViewSink } from './harness-embed.ts';
@@ -1595,10 +1596,10 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     }
     const files = directory ? new WorkspaceDirectory(source) : undefined;
     for (const name of children) {
-      cpSync(join(source, name), join(root, name), {
-        recursive: true, errorOnExist: false,
-        ...(files ? { dereference: true, filter: (path: string) => { files.resolve(path); return true; } } : {}),
-      });
+      copyTree(join(source, name), join(root, name), files
+        // A project's artifact: a link is followed, and every path it reaches is the workspace's to read.
+        ? { links: 'follow', keep: (path: string) => { files.resolve(path); return true; } }
+        : {});
     }
     return this.store.create({ ...inherited, root, title: `Copy of ${record.title}`.slice(0, 200) });
   }
@@ -1823,6 +1824,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const expectUid = name === R.typesUpdate ? updateSource(id!).uid : undefined;
         const pkg = await readTypePackage(staged.bytes, staged.source, { as, registry: this.types });
         if (name === R.typesUpdate && pkg.preview.id !== id) throw new OpenArtifactError('invalid_argument', `That package installs ${pkg.preview.id}, not ${id}.`);
+        // The type's folder is swapped: its server, which has files of that folder open, is stopped first (Windows
+        // refuses to rename a folder a process holds; the server's exit takes a moment, which the rename waits for).
+        this.servers.stop(pkg.preview.id);
         const installed = await installTypePackage(pkg, expectUid ? { expectUid } : {});
         unstagePackage(hash);
         this.log(`audit: ${name === R.typesUpdate ? 'updated' : installed.replaced ? 'installed again' : 'installed'} the type ${installed.id} ${installed.version} (uid ${installed.uid}, sha256 ${installed.sha256}) from ${installed.source} at ${installed.dir}, asked by ${this.askedBy(req, name)}`);
@@ -1849,6 +1853,8 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         return sendJson(res, 200, out);
       }
       case R.typesUninstall: {
+        // As an install: its server lets go of the folder first, or Windows would refuse to move it.
+        this.servers.stop(String(body.id ?? ''));
         const out = uninstallType(String(body.id ?? ''));
         this.log(`audit: uninstalled the type ${out.id} (${out.dir}), asked by ${this.askedBy(req, name)}`);
         changed();

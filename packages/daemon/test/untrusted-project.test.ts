@@ -1,7 +1,8 @@
 import { tempDir } from './helpers.ts';
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import {
@@ -18,6 +19,20 @@ import {
 } from '@open-artifact/protocol';
 import { api, readDaemon } from '../src/client.ts';
 import { BOOT_PLACEHOLDER, startDaemon, type Daemon } from '../src/daemon.ts';
+
+/** Whether this machine makes a symbolic link: Windows needs Developer Mode or an administrator for one. */
+function canLink(): boolean {
+  const probe = mkdtempSync(join(tmpdir(), 'oa-link-probe-'));
+  try {
+    writeFileSync(join(probe, 'file'), '');
+    symlinkSync(join(probe, 'file'), join(probe, 'link'));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
+}
 import { files } from '../src/paths.ts';
 
 /**
@@ -141,7 +156,7 @@ describe('a type of a project not trusted yet', () => {
     assert.equal(shell.headers['content-security-policy'], `frame-src http://*.frame.localhost:${daemon.port}`);
   });
 
-  test("a static page's address never serves a link to a file outside the type's or the artifact's folder", async () => {
+  test("a static page's address never serves a link to a file outside the type's or the artifact's folder", { skip: canLink() ? false : 'a symbolic link needs Developer Mode or an administrator on Windows' }, async () => {
     const outside = tempDir('open-artifact-outside-');
     writeFileSync(join(outside, 'secret.txt'), 'outside-secret');
     symlinkSync(join(outside, 'secret.txt'), join(project, '.agents', 'artifact-types', 'ps', 'leak.txt'));

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deliveryOf, parseSent } from '../src/shell/model.ts';
-import { t } from '../src/lib/i18n.ts';
+import { translate } from '../src/lib/i18n.ts';
 
 test('a drafted wake is its own delivery, kept across reloads', () => {
   assert.equal(deliveryOf('live', 'drafted'), 'drafted');
@@ -13,7 +13,8 @@ test('a drafted wake is its own delivery, kept across reloads', () => {
 });
 
 test('the drafted words name the conversation, not a send to the agent', () => {
-  assert.match(t('sendToConversation', { agent: 'MyIDE' }), /MyIDE conversation/);
-  assert.match(t('sentDrafted', { agent: 'MyIDE' }), /send it there/);
-  assert.match(t('viaDrafted'), /for you to send/);
+  // English, not the host's language, which picks the pages' locale.
+  assert.match(translate('en', 'sendToConversation', { agent: 'MyIDE' }), /MyIDE conversation/);
+  assert.match(translate('en', 'sentDrafted', { agent: 'MyIDE' }), /send it there/);
+  assert.match(translate('en', 'viaDrafted'), /for you to send/);
 });

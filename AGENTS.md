@@ -45,7 +45,9 @@ cd apps/desktop && npm run package:release      # Developer ID signed, notarized
 Node.js **22.18+** is required.
 
 The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` and `npm run check` on Node 24 for every
-pull request and every push to `main`; it does not run `npm run e2e`.
+pull request and every push to `main`, on ubuntu and on Windows (the Windows job checks out with LF line endings); it
+does not run `npm run e2e`. A test whose subject the platform cannot do — a symbolic link without Developer Mode, a POSIX
+mode bit, a signal — says so and is skipped.
 
 ## Documentation sync rule (mandatory)
 

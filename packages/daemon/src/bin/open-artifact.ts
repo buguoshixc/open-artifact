@@ -140,9 +140,16 @@ function flag(name: string, fallback?: string): string | undefined {
 
 const out = (value: unknown): void => void process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}\n`);
 
+/** Ends a command that says why it cannot go on. */
+class Refused extends Error {}
+
 function die(message: string, code = 1): never {
   process.stderr.write(`open-artifact: ${message}\n`);
-  process.exit(code);
+  process.exitCode = code;
+  // Exit by code, letting open connections close: `process.exit()` with one mid-close aborts the process on Windows
+  // (libuv's `uv_async_send` on a closing handle). Nothing else keeps this command alive a moment later.
+  setTimeout(() => process.exit(code), 1_000).unref();
+  throw new Refused(message);
 }
 
 /** The session id from the harness profile's own environment variable, if it names one. */
@@ -1110,4 +1117,12 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => die((error as Error)?.message ?? String(error)));
+main().catch((error: unknown) => {
+  // A command that said why it cannot go on has set its exit code already.
+  if (error instanceof Refused) return;
+  try {
+    die((error as Error)?.message ?? String(error));
+  } catch {
+    /* `die` has said why, and set the code */
+  }
+});

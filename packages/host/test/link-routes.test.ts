@@ -1,11 +1,26 @@
 import assert from 'node:assert/strict';
-import { readFile, symlink, mkdir, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, symlink, mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { LINK_API_PREFIX, type LinkArtifact, type LinkArtifactsResult, type LinkFilesResult, type LinkHello, type LinkManifest } from '@open-artifact/protocol';
 import { archiveEntries } from '@open-artifact/type-server';
 import { b64, makeLinkHost } from './link-fixture.ts';
+
+/** Whether this machine makes a symbolic link: Windows needs Developer Mode or an administrator for one. */
+const CAN_LINK = await (async (): Promise<boolean> => {
+  const probe = await mkdtemp(join(tmpdir(), 'oa-link-probe-'));
+  try {
+    await writeFile(join(probe, 'file'), '');
+    await symlink(join(probe, 'file'), join(probe, 'link'));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await rm(probe, { recursive: true, force: true });
+  }
+})();
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
 const url = (name: string, query: Record<string, string> = {}): string => `${LINK_API_PREFIX}${name}${Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`;
@@ -272,9 +287,12 @@ test('files push: create, update, conflict, delete, refusals', async (t) => {
   assert.equal(manifest.files['index.html']!.etag, sha('v2'));
 
   // Refused paths fail the whole request before anything is written.
-  await mkdir(join(host.dataDir, 'outside'), { recursive: true });
-  await symlink(join(host.dataDir, 'outside'), join(root, 'escape'));
-  for (const path of ['doc/tabs/t1.json', 'Doc/tabs/t1.json', 'sheet/a.json', '.artifact.json', 'history/index.json', 'history', '_agent/x', '../x', '/etc/x', 'a/../../x', '.DS_Store', 'node_modules/a.js', 'a\\b', 'escape/x.txt', 'x/.tmp-1']) {
+  if (CAN_LINK) {
+    await mkdir(join(host.dataDir, 'outside'), { recursive: true });
+    await symlink(join(host.dataDir, 'outside'), join(root, 'escape'));
+  }
+  const refused = ['doc/tabs/t1.json', 'Doc/tabs/t1.json', 'sheet/a.json', '.artifact.json', 'history/index.json', 'history', '_agent/x', '../x', '/etc/x', 'a/../../x', '.DS_Store', 'node_modules/a.js', 'a\\b', ...(CAN_LINK ? ['escape/x.txt'] : []), 'x/.tmp-1'];
+  for (const path of refused) {
     response = await push([
       { path: 'ok.txt', content: b64('ok') },
       { path, content: b64('x') },

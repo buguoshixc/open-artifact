@@ -357,12 +357,12 @@ export async function installTypePackage(pkg: ReadPackage, o: { expectUid?: stri
     if (existsSync(dest)) {
       if (!known || known.uid !== preview.uid) throw new OpenArtifactError('conflict', `${dest} exists and is not an install of this type.`);
       aside = join(root, `.${preview.id}.${Date.now().toString(36)}.old`);
-      renameSync(dest, aside);
+      await renameWhenFree(dest, aside);
     }
     await moveIntoPlace(temp, dest);
   } catch (error) {
     rmSync(temp, { recursive: true, force: true });
-    if (aside && !existsSync(dest)) renameSync(aside, dest);
+    if (aside && !existsSync(dest)) await renameWhenFree(aside, dest);
     throw error;
   }
   if (aside) rmSync(aside, { recursive: true, force: true });
@@ -379,6 +379,23 @@ export async function installTypePackage(pkg: ReadPackage, o: { expectUid?: stri
   index.types[preview.id] = entry;
   writeIndex(index);
   return { ...entry, dir: dest, replaced: !!aside, name: preview.name };
+}
+
+/**
+ * A folder renamed, waiting a moment for what may still hold it: Windows refuses to rename a folder a process has open,
+ * and the server of the type being installed or removed was stopped just before this (its exit takes a moment).
+ */
+async function renameWhenFree(from: string, to: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (attempt >= 40 || (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES')) throw error;
+      await new Promise((done) => setTimeout(done, 50));
+    }
+  }
 }
 
 /** `types uninstall <id>`: removes the installed type's folder and its index entry. Its artifacts stay where they are. */

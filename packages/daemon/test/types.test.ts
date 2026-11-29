@@ -1,7 +1,7 @@
 import { tempDir } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { frameHostBin, hasInlineDeclaration, readTypeFolder } from '../src/types.ts';
 
@@ -33,9 +33,11 @@ test('an index.html with an inline // artifact.json block and no entry runs on f
 });
 
 test('OPEN_ARTIFACT_FRAME_HOST names the bin', () => {
+  // Resolved as a path: `/opt/...` is a drive path on Windows.
+  const bin = resolve('/opt/frame-host.mjs');
   process.env.OPEN_ARTIFACT_FRAME_HOST = '/opt/frame-host.mjs';
   try {
-    assert.equal(frameHostBin(), '/opt/frame-host.mjs');
+    assert.equal(frameHostBin(), bin);
   } finally {
     delete process.env.OPEN_ARTIFACT_FRAME_HOST;
   }

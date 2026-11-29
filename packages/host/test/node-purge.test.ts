@@ -19,6 +19,20 @@ import { parseNodeEnv } from '../src/node/env.ts';
 import { startHost, type RunningHost } from '../src/node/host.ts';
 import { bootOf, HOME_HTML } from './app-fixture.ts';
 
+/** Whether this machine makes a symbolic link: Windows needs Developer Mode or an administrator for one. */
+const CAN_LINK = await (async (): Promise<boolean> => {
+  const probe = await mkdtemp(join(tmpdir(), 'oa-link-probe-'));
+  try {
+    await writeFile(join(probe, 'file'), '');
+    await symlink(join(probe, 'file'), join(probe, 'link'));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await rm(probe, { recursive: true, force: true });
+  }
+})();
+
 interface Answer {
   status: number;
   headers: IncomingHttpHeaders;
@@ -141,7 +155,7 @@ describe('the Node host deletes artifacts for good', () => {
     assert.ok(await until(() => lines.some((line) => /1 artifact\(s\) from the trash/.test(line))), lines.join('\n'));
   });
 
-  it('removes only the artifact folder: a symbolic link in its place goes, its target stays', async () => {
+  it('removes only the artifact folder: a symbolic link in its place goes, its target stays', { skip: CAN_LINK ? false : 'a symbolic link needs Developer Mode or an administrator on Windows' }, async () => {
     const outside = join(dir, 'outside');
     await mkdir(outside, { recursive: true });
     await writeFile(join(outside, 'precious.txt'), 'keep me');

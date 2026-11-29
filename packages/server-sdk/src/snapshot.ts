@@ -140,7 +140,13 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
       /* already closed */
     }
     child.kill('SIGKILL');
-    rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+    try {
+      // Chrome's helpers can hold a file of the profile a moment longer on Windows: wait for them, and a profile left
+      // behind is the system's to clean, never the snapshot's failure.
+      rmSync(profile, { recursive: true, force: true, maxRetries: 40, retryDelay: 50 });
+    } catch {
+      /* left for the system's temp cleaner */
+    }
   };
   const work = async (): Promise<Buffer> => {
     const endpoint = await new Promise<string>((resolveEndpoint, reject) => {

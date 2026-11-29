@@ -53,14 +53,17 @@ function loadPdfJs(): Promise<PdfJs> {
   return loading;
 }
 
+/** PDF.js takes the folder as a URL base: it must end in a slash, not the platform's separator, on Windows too. */
+const asBase = (dir: string): string => `${dir.replace(/[\\/]+$/, '')}/`;
+
 /** The character maps older PDFs' fonts name: `pdf-cmaps/` beside a built bundle, else PDF.js's own. */
 function cMapDir(): string {
   const beside = fileURLToPath(new URL('./pdf-cmaps/', import.meta.url));
-  if (fs.existsSync(beside)) return beside;
+  if (fs.existsSync(beside)) return asBase(beside);
   try {
-    return `${path.join(path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'cmaps')}${path.sep}`;
+    return asBase(path.join(path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'cmaps'));
   } catch {
-    return beside;
+    return asBase(beside);
   }
 }
 

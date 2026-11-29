@@ -152,7 +152,8 @@ test('device sign-in polls at the interval, waits longer after slow_down, and st
   assert.equal(device.polls.length, 3);
   assert.equal(token.user.name, 'Kim');
   remotes.set('flow', { host: host.url, lastEventId: null, addedAt: new Date().toISOString(), ...tokenFields(token) });
-  assert.equal(statSync(files.remotes()).mode & 0o777, 0o600);
+  // Windows has no mode bits to check: the file the remotes live in is private by its folder there.
+  if (process.platform !== 'win32') assert.equal(statSync(files.remotes()).mode & 0o777, 0o600);
   assert.ok(files.remotes().startsWith(TEST_HOME));
   assert.equal(remotes.get('flow')?.refreshToken, token.refresh_token);
 });

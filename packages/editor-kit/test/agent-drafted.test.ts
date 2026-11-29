@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import { agentResultMessage, draftedText } from '../src/agent.ts';
 
 test('a request put in the conversation for the person to send says so, in the Shell’s words', () => {
-  assert.deepEqual(agentResultMessage({ status: 'delivered', drafted: true }, 'this board', { name: 'Codex' }), { title: 'It is in the Codex conversation now: send it there.' });
+  // The words follow the person's language: both are the Shell's, so either is right here.
+  const said = agentResultMessage({ status: 'delivered', drafted: true }, 'this board', { name: 'Codex' }).title;
+  assert.ok([draftedText('Codex', false).sent, draftedText('Codex', true).sent].includes(said), said);
   assert.deepEqual(agentResultMessage({ status: 'delivered' }, 'this board', { name: 'Codex' }), { title: 'Sent to the agent' });
   assert.equal(draftedText('', false).sent, 'It is in the agent conversation now: send it there.');
   assert.deepEqual(draftedText('Codex', false), {

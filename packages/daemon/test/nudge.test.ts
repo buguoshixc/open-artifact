@@ -47,6 +47,9 @@ test('nudgeProgram: a set variable, an existing path, a name on PATH, in that or
   const tool = join(dir, 'mytool');
   writeFileSync(tool, '#!/bin/sh\n');
   chmodSync(tool, 0o755);
+  // A name on PATH is looked up with `.exe` on Windows: a bare file there is not a program a nudge runs.
+  const named = process.platform === 'win32' ? 'mytool.exe' : 'mytool';
+  writeFileSync(join(dir, named), '');
   delete process.env.OPEN_ARTIFACT_TEST_BIN;
   assert.deepEqual(nudgeProgram(['${env:OPEN_ARTIFACT_TEST_BIN}', '/no/such/program', [tool, 'sub']], dir), { command: tool, args: ['sub'] });
   assert.deepEqual(nudgeProgram(['~/mytool'], dir), { command: tool, args: [] });
@@ -55,7 +58,7 @@ test('nudgeProgram: a set variable, an existing path, a name on PATH, in that or
   try {
     assert.deepEqual(nudgeProgram(['${env:OPEN_ARTIFACT_TEST_BIN}', tool], dir), { command: '/named/bin', args: [] });
     process.env.PATH = dir;
-    assert.deepEqual(nudgeProgram('mytool', '/nowhere'), { command: tool, args: [] });
+    assert.deepEqual(nudgeProgram(named, '/nowhere'), { command: join(dir, named), args: [] });
     assert.equal(nudgeProgram(['nothere', '/no/such'], '/nowhere'), null);
   } finally {
     delete process.env.OPEN_ARTIFACT_TEST_BIN;

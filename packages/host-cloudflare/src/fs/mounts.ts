@@ -107,11 +107,21 @@ export function locate(path: PathLike, syscall: string): Located {
   const given = pathString(path);
   if (given.includes('\0')) throw Object.assign(new TypeError(`The argument 'path' must be a string without null bytes. Received ${JSON.stringify(given)}`), { code: 'ERR_INVALID_ARG_VALUE' });
   if (given === '') throw fsError('ENOENT', syscall, given);
-  const abs = posix.resolve('/', given);
-  const slash = given.length > 1 && given.endsWith('/');
+  const abs = absolute(given);
+  const slash = given.length > 1 && (given.endsWith('/') || given.endsWith('\\'));
   for (const { root, backend } of mounts) {
     if (abs === root) return { given, abs, backend, rel: '', slash };
     if (abs.startsWith(root + '/')) return { given, abs, backend, rel: abs.slice(root.length + 1), slash };
   }
   return { given, abs, backend: scratch, rel: abs.slice(1), slash };
+}
+
+/**
+ * The path absolute and posix. A Worker hands in `/a/<id>/…`, but the code a room runs is shared with the Node host,
+ * where `node:path` is win32 on Windows: it writes `\` between segments and `resolve` puts the current drive in
+ * front. Neither says anything about a path in this store, so both are dropped (no artifact name holds a `\`).
+ */
+function absolute(given: string): string {
+  const slashed = given.includes('\\') ? given.replaceAll('\\', '/') : given;
+  return posix.resolve('/', /^[A-Za-z]:\//.test(slashed) ? slashed.slice(2) : slashed);
 }

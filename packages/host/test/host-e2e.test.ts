@@ -170,7 +170,7 @@ describe('host end to end (P1)', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it('keeps its database and data folder to the owner (0600, 0700)', async () => {
+  it('keeps its database and data folder to the owner (0600, 0700)', { skip: process.platform === 'win32' && 'Windows has no POSIX mode bits to check' }, async () => {
     const data = join(dir, 'data');
     assert.equal((await stat(data)).mode & 0o777, 0o700);
     for (const file of ['host.db', 'host.db-wal', 'host.db-shm']) {

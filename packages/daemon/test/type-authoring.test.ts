@@ -2,6 +2,7 @@ import { tempDir } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import {
@@ -249,7 +250,9 @@ describe('types check', () => {
     const dot = checkType(folder('f6', { ...good('f6'), '.env': 'x', 'artifact-type/.cache/a': 'x' }), share);
     assert.deepEqual(codes(dot).errors, ['share_dotfile', 'share_dotfile']);
     const linked = folder('f7', good('f7'));
-    symlinkSync('/etc/hosts', join(linked, 'hosts'));
+    // A junction is a link every Windows user can make; a real one needs Developer Mode or an administrator.
+    if (process.platform === 'win32') symlinkSync(tmpdir(), join(linked, 'hosts'), 'junction');
+    else symlinkSync('/etc/hosts', join(linked, 'hosts'));
     assert.deepEqual(codes(checkType(linked, share)).errors, ['share_symlink']);
     const big = folder('f8', good('f8'));
     writeFileSync(join(big, 'big.bin'), Buffer.alloc(16 * 1024 * 1024 + 1));
@@ -350,7 +353,8 @@ ${o.notes === false ? '' : '<script type="text/plain" id="notes-for-claude">\nKe
     writeFileSync(join(dir, 'index.html'), savedPage(o));
     if (o.meta !== undefined) writeFileSync(join(dir, 'metadata.json'), typeof o.meta === 'string' ? o.meta : JSON.stringify(o.meta));
     if (o.icon) {
-      if (o.icon.link) symlinkSync(join(dir, 'index.html'), join(dir, o.icon.name));
+      // A junction is a link every Windows user can make; a real one needs Developer Mode or an administrator.
+      if (o.icon.link) symlinkSync(join(dir, 'index.html'), join(dir, o.icon.name), process.platform === 'win32' ? 'junction' : undefined);
       else writeFileSync(join(dir, o.icon.name), o.icon.data ?? '<svg xmlns="http://www.w3.org/2000/svg"/>');
     }
     writeFileSync(join(dir, 'preview.webp'), 'x');
@@ -525,8 +529,9 @@ describe('types enable, disable, trust', () => {
   test('the settings functions keep what else the file holds', () => {
     writeFileSync(files.settings(), JSON.stringify({ homeWorkspace: '~/Elsewhere', disabledTypes: ['a'] }));
     setTypeEnabled('b', false);
-    setProjectTrusted('/tmp/p', true);
-    assert.deepEqual(savedSettings(), { homeWorkspace: '~/Elsewhere', disabledTypes: ['a', 'b'], trustedProjects: ['/tmp/p'] });
+    const project = join(tmpdir(), 'p');
+    setProjectTrusted(project, true);
+    assert.deepEqual(savedSettings(), { homeWorkspace: '~/Elsewhere', disabledTypes: ['a', 'b'], trustedProjects: [project] });
     writeFileSync(files.settings(), '{}');
   });
 });
@@ -538,7 +543,7 @@ describe('who may call the types routes', () => {
     [R.typesFrom, { artifact: 'art_0abcdefghi1234', id: 'from-a-page' }],
     [R.typesEnable, { id: 'todo' }],
     [R.typesDisable, { id: 'todo' }],
-    [R.typesTrust, { dir: '/tmp/evil' }],
+    [R.typesTrust, { dir: join(tmpdir(), 'evil') }],
     [R.typesCheck, { id: 'notes' }],
   ];
 
@@ -591,7 +596,7 @@ describe('who may call the types routes', () => {
       assert.equal(res.status, 403, name);
       assert.match(res.body.message, /person/);
     }
-    assert.equal((await post(R.typesTrust, { dir: '/tmp/agent-project' }, agent)).status, 403);
+    assert.equal((await post(R.typesTrust, { dir: join(tmpdir(), 'agent-project') }, agent)).status, 403);
     assert.equal(savedSettings().trustedProjects, undefined);
     const made = await post(R.typesNew, { id: 'agent-made' }, agent);
     assert.equal(made.status, 200, JSON.stringify(made.body));

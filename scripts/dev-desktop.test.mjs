@@ -1,17 +1,21 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { changeKind, developmentProfile, lockProfile, pinDevelopmentRuntime, sharedRuntimeChange } from './dev-desktop.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 test('Desktop launcher supplies isolated defaults and accepts explicit profile overrides', () => {
   const defaults = developmentProfile();
   assert.equal(defaults.port, 4890);
-  assert.ok(defaults.home.endsWith('/.desktop-dev'));
+  assert.equal(defaults.home, join(ROOT, '.desktop-dev'));
   assert.deepEqual(defaults.problems, []);
-  const custom = developmentProfile(['--home', '/tmp/oa-desktop-custom', '--port=14901', '--open', 'my-artifact']);
-  assert.equal(custom.home, '/tmp/oa-desktop-custom');
+  const customHome = join(tmpdir(), 'oa-desktop-custom');
+  const custom = developmentProfile(['--home', customHome, '--port=14901', '--open', 'my-artifact']);
+  assert.equal(custom.home, customHome);
   assert.equal(custom.port, 14901);
   assert.deepEqual(custom.open, ['my-artifact']);
   assert.throws(() => developmentProfile(['--port', '4800']), /does not use port 4800/);

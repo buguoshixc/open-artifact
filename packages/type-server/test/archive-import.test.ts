@@ -168,7 +168,11 @@ describe('importArchive', () => {
       'project/node_modules/x/index.js': '',
       '_blobs/x.tmp': 'partial',
     });
-    await symlink('/etc/passwd', join(design, 'project', 'link'));
+    // A junction: it is the link Windows makes to a folder without Developer Mode, and no link is followed either way.
+    const outside = join(dir, 'outside');
+    await mkdir(outside);
+    await writeFile(join(outside, 'secret.txt'), 'secret');
+    await symlink(outside, join(design, 'project', 'link'), 'junction');
     const board = await scaffold('Board', 'whiteboard', { 'db/board/elements/n1.json': '{"kind":"note"}', 'comments.json': '{"v":1,"threads":[]}' });
 
     for (const [root, type] of [[design, 'design'], [board, 'whiteboard']] as const) {

@@ -195,9 +195,11 @@ describe('MCP client over Streamable HTTP', () => {
 
 describe('connectors.json', () => {
   it('lives beside settings.json, or where the environment says', () => {
-    assert.equal(connectorsFile({ OPEN_ARTIFACT_HOME: '/tmp/oa' }), '/tmp/oa/connectors.json');
-    assert.equal(connectorsFile({ OPEN_ARTIFACT_CONNECTORS: '/etc/c.json', OPEN_ARTIFACT_HOME: '/tmp/oa' }), '/etc/c.json');
-    assert.match(connectorsFile({}), /\.agents\/open-artifact\/connectors\.json$/);
+    const home = join(tmpdir(), 'oa');
+    assert.equal(connectorsFile({ OPEN_ARTIFACT_HOME: home }), join(home, 'connectors.json'));
+    const chosen = join(tmpdir(), 'c.json');
+    assert.equal(connectorsFile({ OPEN_ARTIFACT_CONNECTORS: chosen, OPEN_ARTIFACT_HOME: home }), chosen);
+    assert.ok(connectorsFile({}).endsWith(join('.agents', 'open-artifact', 'connectors.json')), 'the person\'s home when nothing says');
   });
 
   it('reads stdio and HTTP servers, with variables, and says what is wrong with the rest', () => {

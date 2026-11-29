@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, it } from 'node:test';
@@ -370,9 +370,11 @@ describe('defaultSkillsDir', () => {
 
 describe('absolutePath', () => {
   it('reads paths the way OMP’s file tools do', () => {
-    assert.equal(absolutePath('a/b.md', '/w'), '/w/a/b.md');
-    assert.equal(absolutePath('@a.md', '/w'), '/w/a.md');
-    assert.equal(absolutePath('/abs/c.md', '/w'), '/abs/c.md');
-    assert.match(absolutePath('~/d.md', '/w'), /\/d\.md$/);
+    const cwd = join(homedir(), 'w');
+    const absolute = join(tmpdir(), 'abs', 'c.md');
+    assert.equal(absolutePath('a/b.md', cwd), join(cwd, 'a/b.md'));
+    assert.equal(absolutePath('@a.md', cwd), join(cwd, 'a.md'));
+    assert.equal(absolutePath(absolute, cwd), absolute);
+    assert.equal(absolutePath('~/d.md', cwd), join(homedir(), 'd.md'));
   });
 });

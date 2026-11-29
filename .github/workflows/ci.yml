@@ -3,6 +3,10 @@
 # build comes first.
 #
 # Node 24, the same as the release workflows. End-to-end tests (`npm run e2e`) need Chrome and are not run here.
+#
+# The same checks run on Windows: separators, exit codes, process ends and file locks differ there, and the paths of a
+# real profile (`C:\Users\<name>`) can hold characters outside ASCII. On that platform, a test whose subject the system
+# cannot do — a symbolic link without Developer Mode, a POSIX mode bit, a signal — says so and is skipped.
 name: Check
 
 on:
@@ -24,6 +28,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - run: npm run check
+
+  check-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      # LF in the working tree: some tests compare generated text with files on disk, and a CRLF checkout fails them.
+      - run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4

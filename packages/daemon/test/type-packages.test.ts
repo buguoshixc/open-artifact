@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { artifactIdOf, installedTypeCsp, LIBRARY_ROUTES, PAGE_CONTENT_NOTICE, THIRD_PARTY_NOTICE, type DaemonState, type ToolCallResult } from '@open-artifact/protocol';
 import { zipEntries } from '@open-artifact/server-sdk/zip';
@@ -202,7 +202,8 @@ describe('pack, install, --as, update, uninstall', () => {
         .filter((e) => e.isFile())
         .map((e) => {
           const path = join(e.parentPath, e.name);
-          return { name: `slides/${path.slice(slidesDir.length + 1)}`, data: readFileSync(path) };
+          // An archive names its files with `/`, whichever separator this platform joined with.
+          return { name: `slides/${path.slice(slidesDir.length + 1).split(sep).join('/')}`, data: readFileSync(path) };
         }),
     );
     await assert.rejects(readTypePackage(bytes, 'slides.oatype'), /built-in type's id/);
@@ -296,7 +297,7 @@ describe('pack, install, --as, update, uninstall', () => {
         .filter((e) => e.isFile())
         .map((e) => {
           const path = join(e.parentPath, e.name);
-          const rel = path.slice(dir.length + 1);
+          const rel = path.slice(dir.length + 1).split(sep).join('/');
           // Every file executable in the package, as a zip made on another computer may say.
           return { name: `kit-exec/${rel}`, data: readFileSync(path), mode: 0o100755 };
         }),
@@ -309,7 +310,8 @@ describe('pack, install, --as, update, uninstall', () => {
       .filter((e) => e.isFile())
       .map((e) => [join(e.parentPath, e.name).slice(installed.length + 1), (statSync(join(e.parentPath, e.name)).mode & 0o777).toString(8)]);
     assert.ok(modes.some(([rel]) => rel === join('scripts', 'run.sh')));
-    for (const [rel, mode] of modes) assert.equal(mode, '644', `${rel} is ${mode}`);
+    // Windows keeps no mode bits: every file it makes is 0666.
+    for (const [rel, mode] of modes) assert.equal(mode, process.platform === 'win32' ? '666' : '644', `${rel} is ${mode}`);
   });
 
   test('update reads the recorded source again, previews, then installs those bytes', async () => {

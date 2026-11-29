@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { after, describe, test } from 'node:test';
 import * as shim from '../src/fs/index.ts';
 import { CHUNK_SIZE, DEFAULT_SCRATCH_BYTES, INLINE_MAX, mount, setScratchLimit, type StorageCounters, watcherCount } from '../src/fs/index.ts';
@@ -243,6 +243,24 @@ describe('mounts', () => {
     }
     // Unmounted: the path is scratch memory again, empty.
     assert.equal(fs.existsSync('/a/one/f'), false);
+  });
+
+  test('a path spelled by node:path finds the same file', () => {
+    const root = '/a/spelled';
+    const one = fresh(root);
+    try {
+      fs.mkdirSync(join(root, 'dir'), { recursive: true });
+      fs.writeFileSync(join(root, 'dir', 'file.txt'), 'found');
+      // `node:path`'s `join` writes `\` on Windows and its `resolve` puts the drive in front; the store reads both,
+      // and answers with the posix path every platform shares (`realpathSync` is what a store hands back).
+      assert.equal(fs.readFileSync(join(root, 'dir', 'file.txt'), 'utf8'), 'found');
+      assert.equal(fs.readFileSync(resolve(root, 'dir', 'file.txt'), 'utf8'), 'found');
+      assert.deepEqual(fs.readdirSync(resolve(root)), ['dir']);
+      assert.equal(fs.statSync(resolve(root, 'dir', 'file.txt')).isFile(), true);
+      assert.equal(fs.realpathSync(resolve(root, 'dir')), posix.join(root, 'dir'));
+    } finally {
+      one.unmount();
+    }
   });
 
   test('files outlive the mount: a new object on the same database sees them', () => {

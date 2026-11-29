@@ -84,7 +84,7 @@ test('a host that declares everything passes every step, and doctor leaves nothi
     const sessions = (await (await fetch(`${state.url}/api/open-artifact.harnesses`, { headers: { Authorization: `Bearer ${state.token}` } })).json()) as { sessions: Array<{ session: string; live: boolean }>; adapters: Array<{ harness: string; sessions: string[] }> };
     assert.equal(sessions.sessions.find((s) => s.session === 'full-1')?.live, true);
     assert.equal(sessions.adapters.filter((a) => a.harness === 'fullapp').length, 1, 'doctor\'s own connection is closed');
-    const folder = /removed .*?(\/\S*open-artifact-doctor-\S+)/.exec(steps(report, 'cleanup')[0]!.message)?.[1];
+    const folder = /,\s*(\S*open-artifact-doctor-\S+)$/.exec(steps(report, 'cleanup')[0]!.message.trim())?.[1];
     assert.ok(folder && !existsSync(folder), `the temporary folder is gone: ${steps(report, 'cleanup')[0]!.message}`);
   } finally {
     host.close();

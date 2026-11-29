@@ -41,6 +41,7 @@ import {
   type TypesNewResponse,
   type TypesSettingResponse,
 } from '@open-artifact/protocol';
+import { copyTree } from './copy-tree.ts';
 import { files, readJson } from './paths.ts';
 import { saveSettings } from './settings.ts';
 import { BUILTIN_TYPE_IDS, isPageType, readFrontmatter, readTypeFolder, type ListedType, type TypeRegistry } from './types.ts';
@@ -699,7 +700,7 @@ files).
     const filesOut = writeAll(dir, written);
     const own = join(record.root, 'artifact-type');
     if (existsSync(own) && statSync(own).isDirectory()) {
-      cpSync(own, join(dir, 'artifact-type'), { recursive: true, dereference: false, filter: (src) => !basename(src).startsWith('.') && !lstatSync(src).isSymbolicLink() });
+      copyTree(own, join(dir, 'artifact-type'), { links: 'skip', keep: (path) => !basename(path).startsWith('.') });
       for (const f of listFiles(join(dir, 'artifact-type'))) filesOut.push(`artifact-type/${f}`);
     }
     const skipped = skippedOf(record.root);

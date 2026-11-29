@@ -84,7 +84,7 @@ describe('type server', () => {
     assert.equal(res.status, 404);
   });
 
-  it('keeps a mounted editor bound to the original workspace', async () => {
+  it('keeps a mounted editor bound to the original workspace', async (t) => {
     const workspace = join(dir, 'Authorized workspace');
     const work = join(workspace, 'Canvas');
     await mkdir(work, { recursive: true });
@@ -93,7 +93,14 @@ describe('type server', () => {
     try {
       const session = new URL('_api/session', pageUrl);
       assert.equal((await fetch(session)).status, 200);
-      await rename(workspace, join(dir, 'Moved workspace'));
+      try {
+        await rename(workspace, join(dir, 'Moved workspace'));
+      } catch (error) {
+        // Windows will not move a folder that holds one an open artifact watches (its comments store).
+        if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+        t.skip('Windows cannot move a folder while an open artifact watches one inside it');
+        return;
+      }
       await mkdir(work, { recursive: true });
       const response = await fetch(session);
       assert.equal(response.status, 403);

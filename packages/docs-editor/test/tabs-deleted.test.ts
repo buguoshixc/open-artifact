@@ -16,10 +16,12 @@ describe('deleted tabs list', () => {
   it('says when a tab was deleted', () => {
     const now = new Date(2026, 10, 18, 15, 0);
     const at = (date: Date) => date.toISOString();
+    const day = (date: Date, style: Intl.DateTimeFormatOptions) => date.toLocaleDateString(undefined, style);
     assert.match(deletedWhen(at(new Date(2026, 10, 18, 9, 5)), now), /^Deleted today at /);
     assert.match(deletedWhen(at(new Date(2026, 10, 17, 9, 5)), now), /^Deleted yesterday at /);
-    assert.match(deletedWhen(at(new Date(2026, 10, 14, 9, 5)), now), /^Deleted \w+day at /);
-    assert.match(deletedWhen(at(new Date(2026, 2, 3, 9, 5)), now), /^Deleted Mar 3 at /);
+    // The date is the platform's words, whichever language it writes them in.
+    assert.ok(deletedWhen(at(new Date(2026, 10, 14, 9, 5)), now).startsWith(`Deleted ${day(new Date(2026, 10, 14), { weekday: 'long' })} at `));
+    assert.ok(deletedWhen(at(new Date(2026, 2, 3, 9, 5)), now).startsWith(`Deleted ${day(new Date(2026, 2, 3), { month: 'short', day: 'numeric' })} at `));
     assert.equal(deletedWhen(null, now), 'Deleted, time unknown');
   });
 

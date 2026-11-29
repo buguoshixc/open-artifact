@@ -31,7 +31,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cp } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -73,6 +73,7 @@ import {
   type RuntimeUpdatePolicy,
   type RuntimeUpdateResult,
 } from '@open-artifact/protocol';
+import { copyTree } from './copy-tree.ts';
 import { ensureDir, files, openArtifactHome, readJson, writeJson } from './paths.ts';
 
 /** The npm package a runtime is. */
@@ -950,5 +951,5 @@ export class RuntimeManager {
 
 /** Copies a runtime folder (for tests and tools): the folder without `node_modules`. */
 export function copyRuntime(from: string, to: string): void {
-  cpSync(from, to, { recursive: true, filter: (path) => !path.split(sep).includes('node_modules') });
+  copyTree(from, to, { keep: (path) => !path.split(sep).includes('node_modules') });
 }

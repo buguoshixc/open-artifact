@@ -12,8 +12,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
-const hooks = fileURLToPath(new URL('./catalog-d1-hooks.ts', import.meta.url));
-const catalogTests = join(repo, 'packages/host/test/catalog.test.ts');
+const hooks = new URL('./catalog-d1-hooks.ts', import.meta.url).href;
+const catalogTests = 'packages/host/test/catalog.test.ts';
 const SQLITE_ONLY = ['migrations are idempotent and recorded', 'no secret is stored in clear'];
 
 function run(d1: 'fake' | 'miniflare'): { passed: number; failed: number; total: number; output: string } {

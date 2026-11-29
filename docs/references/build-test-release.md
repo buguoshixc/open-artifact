@@ -58,8 +58,17 @@ writes into the real `~/OpenArtifact`. Running one test file by hand, pass the s
 (`node --import ./scripts/test-env.mjs --test <file>`), or use `packages/daemon/test/helpers.ts`, which sets it too.
 
 The Check workflow (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` and `npm run check` on Node 24 for
-every pull request and every push to `main`. It does not run the E2E suites, which need Chrome; run those yourself
+every pull request and every push to `main`, on `ubuntu-latest` and on `windows-latest` (which checks out with
+`core.autocrlf false`, so the tree has LF). It does not run the E2E suites, which need Chrome; run those yourself
 for the types a change touches.
+
+Windows differs where the tests meet the system, and a test says so and skips rather than failing: a symbolic link
+needs Developer Mode or an administrator (`frame-hostile`, `node-purge`, `link-routes`, `untrusted-project`), there are
+no POSIX mode bits (`host-e2e`, `sea`, `remote-client`, `type-packages`), a child cannot catch SIGTERM
+(`node-children`), and a folder a process has open cannot be renamed (`server.test`, `fs differential`, which compares
+against workerd's Linux answers). `scripts/test-env.mjs` gives a test process a temp folder without characters outside
+ASCII when the profile path has them, because `fs.cpSync`'s recursive form fails on such a path (nodejs/node#61878);
+product code that copies a folder uses `copyTree` (`packages/daemon/src/copy-tree.ts`) for the same reason.
 
 E2E tests copy built `artifact-types/` folders into isolated temporary directories outside the repo and drive them with Node's WebSocket client over Chrome DevTools Protocol (see `e2e/README.md`).
 

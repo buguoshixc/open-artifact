@@ -412,7 +412,11 @@ describe('frame-host snapshot', () => {
       visit.end();
     }
     await sleep(200);
-    assert.deepEqual(heard(own.events), [], 'no snapshot peer, files or rewired event for the open view');
+    // A snapshot is written under the artifact, and Windows' watcher reports a change that deep to the folder it
+    // watches: the core answers a change it cannot place with `{t:'db', paths: []}` (see `dbChanged`), which is nothing
+    // the page acts on. Anything else reaching the open view would be the snapshot leaking.
+    const told = (heard(own.events) as Array<{ t?: string; paths?: unknown[] }>).filter((e) => !(e.t === 'db' && e.paths?.length === 0));
+    assert.deepEqual(told, [], 'no snapshot peer, files or rewired event for the open view');
     own.close();
   });
 

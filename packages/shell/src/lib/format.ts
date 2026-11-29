@@ -1,14 +1,14 @@
 /** Small pure formatters: relative times, sizes, initials and colors. */
 
-import { locale, t } from './i18n.ts';
+import { locale, translate, type Locale } from './i18n.ts';
 
 /** "just now", "5 minutes ago", "yesterday", or a date for anything older than 30 days. */
-export function ago(iso: string | null | undefined, now: number = Date.now(), lang: string = locale): string {
+export function ago(iso: string | null | undefined, now: number = Date.now(), lang: Locale = locale): string {
   if (!iso) return '';
   const at = Date.parse(iso);
   if (!Number.isFinite(at)) return '';
   const s = Math.max(0, (now - at) / 1000);
-  if (s < 60) return t('justNow');
+  if (s < 60) return translate(lang, 'justNow');
   const relative = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' });
   if (s < 3600) return relative.format(-Math.round(s / 60), 'minute');
   if (s < 86400) return relative.format(-Math.round(s / 3600), 'hour');

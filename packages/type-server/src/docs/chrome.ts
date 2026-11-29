@@ -85,7 +85,15 @@ export async function launchChrome(chrome: string, args: string[] = []): Promise
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
   );
-  const removeProfile = () => fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+  const removeProfile = () => {
+    try {
+      // Chrome's helpers can hold a file of the profile a moment longer on Windows: wait for them, and a profile left
+      // behind is the system's to clean, never the export's failure.
+      fs.rmSync(profile, { recursive: true, force: true, maxRetries: 40, retryDelay: 50 });
+    } catch {
+      /* left for the system's temp cleaner */
+    }
+  };
   let endpoint: string;
   try {
     endpoint = await new Promise<string>((resolve, reject) => {

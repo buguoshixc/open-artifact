@@ -10,7 +10,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, lstatSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, existsSync, type Stats } from 'node:fs';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, posix, resolve } from 'node:path';
 import type { FileEntry, PublishResult, BlobInfo, BlobList } from './page-values.ts';
 
 export type { FileEntry, PublishResult, BlobInfo, BlobList } from './page-values.ts';
@@ -138,13 +138,13 @@ export function staysInside(root: string, file: string): boolean {
     } catch {
       const top = resolve(root);
       const at = resolve(file);
-      return at === top || at.startsWith(top + sep);
+      return under(top, at);
     }
   }
   for (let p = file; ; ) {
     try {
       const real = realpathSync(p);
-      return real === realRoot || real.startsWith(realRoot + sep);
+      return under(realRoot, real);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code !== 'ENOENT' && code !== 'ENOTDIR') return false;
@@ -167,13 +167,24 @@ export interface PathGuard {
 /** A folder on disk, where a link can lead out of it: {@link staysInside}, and links followed (`realpathSync`). */
 export const LINK_GUARD: PathGuard = Object.freeze({ inside: staysInside, real: (path: string) => realpathSync(path) });
 
+/**
+ * Whether `inner` is `outer` or inside it. Both may be spelled by `node:path`, which writes this platform's separator,
+ * while a virtual store (a Worker's SQLite file system) keeps a posix root: the two meet here, so `\` reads as `/`.
+ */
+export function under(outer: string, inner: string): boolean {
+  const top = slashed(outer);
+  const at = slashed(inner);
+  return at === top || at.startsWith(top.endsWith('/') ? top : `${top}/`);
+}
+
+/** The path with `/` everywhere and nothing to collapse. */
+function slashed(path: string): string {
+  return posix.normalize(path.includes('\\') ? path.replaceAll('\\', '/') : path);
+}
+
 /** A storage with no links (a virtual file system): containment is the path's own. */
 export const PLAIN_GUARD: PathGuard = Object.freeze({
-  inside: (root: string, file: string) => {
-    const top = resolve(root);
-    const at = resolve(file);
-    return at === top || at.startsWith(top + sep);
-  },
+  inside: (root: string, file: string) => under(root, file),
   real: (path: string) => resolve(path),
 });
 
@@ -284,11 +295,11 @@ export class FileStore {
     const clean = cleanPath(rel);
     if (!clean || reservedPath(clean) || this.ofType(clean)) return null;
     const file = join(this.root, clean);
-    if (!file.startsWith(this.root + sep)) return null;
+    if (!under(this.root, file)) return null;
     try {
       const real = this.guard.real(file);
       const realRoot = this.guard.real(this.root);
-      if (!real.startsWith(realRoot + sep)) return null;
+      if (!under(realRoot, real)) return null;
       return statSync(real).isFile() ? real : null;
     } catch {
       return null;

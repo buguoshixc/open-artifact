@@ -217,7 +217,7 @@ test('ctx.host.artifacts.list: outside the trash, in id order, by owner, a page 
 });
 
 test('static-groups on the home list: its artifacts are listed once per cacheSeconds, and the list costs what it did', async () => {
-  const staticGroups = ((await import(fileURLToPath(new URL('../../../examples/host-plugins/static-groups.mjs', import.meta.url)))) as { default: unknown }).default;
+  const staticGroups = ((await import(new URL('../../../examples/host-plugins/static-groups.mjs', import.meta.url).href)) as { default: unknown }).default;
   const app = await makeApp({ plugins: [{ plugin: staticGroups, config: { groups: { staff: '@example.com' }, roles: { staff: 'viewer' } } }] });
   try {
     const ada = await app.person('Ada');

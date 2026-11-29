@@ -114,7 +114,7 @@ describe('unpackZip', () => {
     const parent = join(tmp, 'ok');
     const dest = join(parent, 'pkg');
     const out = await unpackZip(bytes, files, dest, RULES.maxBytes);
-    assert.match(out.temp, /\/\.pkg\.[0-9a-f]+\.unpack$/);
+    assert.match(out.temp, /[\\/]\.pkg\.[0-9a-f]+\.unpack$/);
     assert.equal(existsSync(dest), false, 'nothing at the destination before the move');
     await moveIntoPlace(out.temp, dest);
     assert.equal(readFileSync(join(dest, 'sub', 'b.txt'), 'utf8'), 'world');

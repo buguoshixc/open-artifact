@@ -103,8 +103,9 @@ test('a tarball that does not match the registry integrity is refused and nothin
 test('malicious tarballs are refused: path traversal, absolute paths, links, entries outside the package', async () => {
   const outside = tempDir('open-artifact-outside-');
   const cases: Array<[string, Buffer, RegExp]> = [
-    ['traversal', runtimeTarball('99.1.0', [{ name: `package/../../../../${outside.slice(1)}/evil.txt`, data: 'x' }]), /leaves its folder/],
-    ['absolute', runtimeTarball('99.1.0', [{ name: `${outside}/evil.txt`, data: 'x' }]), /absolute path/],
+    ['traversal', runtimeTarball('99.1.0', [{ name: 'package/../../../../evil.txt', data: 'x' }]), /leaves its folder/],
+    // A drive letter in a name is already an unsafe path: Windows refuses it before the absolute-path rule is reached.
+    ['absolute', runtimeTarball('99.1.0', [{ name: `${outside}/evil.txt`, data: 'x' }]), process.platform === 'win32' ? /unsafe path|absolute path/ : /absolute path/],
     ['symlink', runtimeTarball('99.1.0', [{ name: 'package/vendor/link', type: '2', link: '/etc/passwd' }]), /symbolic link/],
     ['hard link', runtimeTarball('99.1.0', [{ name: 'package/vendor/hard', type: '1', link: 'package/package.json' }]), /hard link/],
     ['other top folder', runtimeTarball('99.1.0', [{ name: 'other/evil.txt', data: 'x' }]), /outside its folder/],

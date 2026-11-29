@@ -9,14 +9,13 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
 import { cookiesSet, makeApp, type TestApp } from './app-fixture.ts';
 
-const EXAMPLES = fileURLToPath(new URL('../../../examples/host-plugins/', import.meta.url));
+const EXAMPLES = new URL('../../../examples/host-plugins/', import.meta.url);
 type AuthPlugin = { id: string; auth: { authenticate: (...args: unknown[]) => unknown } };
-const headerAuth = (await import(join(EXAMPLES, 'header-auth.mjs'))).default as AuthPlugin;
-const companyJwt = (await import(join(EXAMPLES, 'company-jwt.mjs'))).default as { id: string };
+// A URL, not a path: `import()` of an absolute path fails on Windows (its drive reads as a scheme).
+const headerAuth = (await import(new URL('header-auth.mjs', EXAMPLES).href)).default as AuthPlugin;
+const companyJwt = (await import(new URL('company-jwt.mjs', EXAMPLES).href)).default as { id: string };
 
 const SECRET = 'proxy-secret-0123456789abcdef';
 const KEY = 'test-signing-key-0123456789abcdef';

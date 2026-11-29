@@ -321,6 +321,12 @@ export async function renderPdf(source: ExportSource): Promise<{ bytes: Buffer; 
     if (error instanceof ExportRefusal) throw error;
     throw new ExportRefusal('renderer_unavailable', `Chrome could not print the doc: ${(error as Error).message}`, 503);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    try {
+      // Chrome's helpers can hold a file of the profile a moment longer on Windows: wait for them, and a folder left
+      // behind is the system's to clean, never the export's failure.
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 40, retryDelay: 50 });
+    } catch {
+      /* left for the system's temp cleaner */
+    }
   }
 }

@@ -10,7 +10,6 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { ADMIN_ACCESS_PATH } from '../src/core/app/routes.ts';
 import type { AccessExplanation } from '../src/core/authz/explain.ts';
 import { parseConfig } from '../src/core/config.ts';
@@ -18,7 +17,7 @@ import { openCatalog } from '../src/node/host.ts';
 import { main } from '../src/node/main.ts';
 import { makeApp } from './app-fixture.ts';
 
-const STATIC_GROUPS = fileURLToPath(new URL('../../../examples/host-plugins/static-groups.mjs', import.meta.url));
+const STATIC_GROUPS = new URL('../../../examples/host-plugins/static-groups.mjs', import.meta.url).href;
 const GROUPS = { groups: { staff: '@staff.example' }, roles: { staff: 'viewer' } };
 
 test('admin.access: site admins only; the host\'s reason, each plugin\'s answer and what decided it', async () => {

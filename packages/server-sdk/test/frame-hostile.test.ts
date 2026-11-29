@@ -74,7 +74,21 @@ function snapshot(dir: string): Record<string, string> {
   return out;
 }
 
-describe('frame-host against a hostile page', () => {
+/** Whether this machine can make a symbolic link: Windows needs Developer Mode or an administrator for one. */
+const CAN_LINK = ((): boolean => {
+  const probe = mkdtempSync(join(tmpdir(), 'open-artifact-link-probe-'));
+  try {
+    writeFileSync(join(probe, 'file'), '');
+    symlinkSync(join(probe, 'file'), join(probe, 'link'));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
+})();
+
+describe('frame-host against a hostile page', { skip: CAN_LINK ? false : 'a symbolic link needs Developer Mode or an administrator on Windows' }, () => {
   const tmp = mkdtempSync(join(tmpdir(), 'open-artifact-frame-hostile-'));
   const typeDir = join(tmp, 'type');
   const outside = join(tmp, 'outside');
@@ -259,7 +273,7 @@ describe('frame-host against a hostile page', () => {
   });
 });
 
-describe('staysInside', () => {
+describe('staysInside', { skip: CAN_LINK ? false : 'a symbolic link needs Developer Mode or an administrator on Windows' }, () => {
   it('lets a first write make a folder that is not there yet, and refuses a dangling link in its place', () => {
     const base = mkdtempSync(join(tmpdir(), 'oa-stays-'));
     try {

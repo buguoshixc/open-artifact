@@ -112,7 +112,15 @@ function bytesOf(length: number, seed: number): Buffer {
   return out;
 }
 
-describe('fs differential', () => {
+/**
+ * The shim answers as workerd's Linux file system. Windows' own answers differ where this sequence asks — a rename
+ * over an entry that exists, `unlink` of a folder, a trailing separator on a file, `readdir`'s separators — and each
+ * difference leaves a different tree for the rest of the sequence, so the same answers cannot be expected there. The
+ * shim's own suites (row budgets, atomicity, mounts, watch, storage) run on Windows as they are.
+ */
+const WINDOWS = process.platform === 'win32' && 'the shim answers as Linux, Windows as itself';
+
+describe('fs differential', { skip: WINDOWS }, () => {
   test('folders', () => {
     same('mkdir', ({ fs }, p) => fs.mkdirSync(p('a')));
     same('mkdir again', ({ fs }, p) => fs.mkdirSync(p('a')));
