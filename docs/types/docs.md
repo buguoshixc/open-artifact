@@ -43,6 +43,7 @@ Or start with no agent: on the home page, click **New artifact**, pick **Docs**,
 
 - **Type ID**: `docs` (`type_url: "open-artifact://type/docs"`)
 - **Storage model**: Structured tabbed block/character-ID store under `<root>/doc/` (`doc/doc.json`). **Never edit files under `<root>/doc/` by hand**—always call the type's actions.
+- **While the doc is open**: the server that holds it reads `doc/` again when another process writes it. The standalone CLI's writes reach that server when it finds it (a daemon-run one leaves its address in `<open-artifact home>/servers/docs/server.json`); a write made without it is read back from the files before the page or the agent next reads, so neither works from a stale copy. `check`, `read`, `export` and `archive` only read and are safe at any time; write through the doc's actions (`Artifact call`) while the artifact is open.
 
 ### Workflow & commands
 

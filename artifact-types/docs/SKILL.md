@@ -27,6 +27,14 @@ type's own files: leave them as they are.
 Say "your doc" to the person (or the word they use: page, plan, report), and refer to it by its title, never by
 ids or folders.
 
+**While a page has the doc open**, a write from this script goes to the server that holds it when the script finds it
+(a daemon-run server leaves its address in `servers/docs/server.json` under the Open Artifact home,
+`~/.agents/open-artifact` unless `OPEN_ARTIFACT_HOME` says otherwise), so people see it at once. A write the server did
+not make — the script found no server — is read back from the files the next time the page or the agent asks, so a page
+never works from a copy older than the disk. `check`, `read`, `export` and `archive` only read, and are safe to run at
+any time; while the artifact is open, write with the doc's actions (see below), and never edit a file under `<root>/doc/`
+by hand: the store keeps the ids, versions and open pages in step with them.
+
 `open-artifact` below stands for `node <this skill's folder>/scripts/cli.mjs` (Node 22 or later).
 
 **With the Artifact tool** (an Open Artifact host runs this type for you): create a doc with

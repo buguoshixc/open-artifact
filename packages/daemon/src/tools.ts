@@ -1043,12 +1043,17 @@ export class Tools {
       !actions && declares
         ? `- The type's actions (such as ${type.runtime === 'frame' ? 'snapshot, a picture of the page' : 'check'}) run with Artifact {action: "call", url, name, args?}; Artifact {action: "read", url} lists them once its page has opened.`
         : null,
-      script && check ? `- Running \`${scriptRunner()} ${shellWord(script)} check ${shellWord(record.root)}\` as written works too.` : null,
+      script && check
+        ? type.store === 'doc'
+          ? `- Running \`${scriptRunner()} ${shellWord(script)} check ${shellWord(record.root)}\`, \`read\`, \`export\` or \`archive\` as written works too (they only read). While the artifact is open, write the doc with Artifact call (create, update, batch, delete, import, upload): a script that cannot reach the running server writes the files behind the page's back.`
+          : `- Running \`${scriptRunner()} ${shellWord(script)} check ${shellWord(record.root)}\` as written works too.`
+        : null,
       !restricted && scriptRunner() !== 'node' ? `- Where they say \`node\`, run \`${scriptRunner()}\` instead: Open Artifact runs here with that program, and there may be no \`node\`.` : null,
       "- Do not run the script's open, serve, share or wait commands: Open Artifact serves the page. The person shares it from the page's Share panel (Artifact {action: \"open\", url, panel: \"share\"}).",
       `- Comments and requests sent from the page come to you as "${COMMENT_HEADER}" / "${REQUEST_HEADER}" messages; read them with ArtifactComments {action: "read", url} and answer with {action: "reply", url, thread_id, text}.`,
       type.store === 'db' ? `- The document store: ArtifactData (${DATA_ACTIONS.join(', ')}).` : null,
       type.store === 'doc' ? '- The doc is written through its actions (create, read, update, batch, delete, export, import with Artifact call), never with Artifact publish files.' : null,
+      type.store === 'doc' ? '- Never edit the files under <root>/doc/ by hand: its store keeps the ids, versions and open pages in step with them, and a hand edit leaves those behind.' : null,
       '- The person may edit the files from the page: read them again before changing them.',
       ((where) =>
         where.remote

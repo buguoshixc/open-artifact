@@ -5,9 +5,12 @@
  */
 
 import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { OpenArtifactError } from '@open-artifact/protocol';
+import { expandHome, openArtifactHome } from '@open-artifact/protocol/home';
+
+// A type's own command line reads the same folder (to find the server that serves its artifact): resolved once, there.
+export { expandHome, openArtifactHome };
 
 /**
  * One word of a command line an agent types: as it is, or in double quotes when it has spaces or shell characters
@@ -43,18 +46,6 @@ export const runnerFacts = (): RunnerFacts => ({
 export function scriptRunner(facts: RunnerFacts = runnerFacts()): string {
   if (!facts.sea && (facts.electron || /^node(\.exe)?$/i.test(facts.execPath.split(/[\\/]/).pop() ?? ''))) return 'node';
   return shellWord(facts.execPath);
-}
-
-/** Expands a leading `~` to the home folder. */
-export function expandHome(path: string): string {
-  if (path === '~') return homedir();
-  if (path.startsWith('~/')) return join(homedir(), path.slice(2));
-  return path;
-}
-
-/** `~/.agents/open-artifact`, or `$OPEN_ARTIFACT_HOME`. */
-export function openArtifactHome(): string {
-  return resolve(expandHome(process.env.OPEN_ARTIFACT_HOME || '~/.agents/open-artifact'));
 }
 
 /** A path with its links resolved as far as it exists (the rest as written). */

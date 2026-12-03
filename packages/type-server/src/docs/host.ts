@@ -177,7 +177,7 @@ export class DocHost {
 
   constructor(options: DocHostOptions) {
     this.options = options;
-    this.store = DocStore.open(docDirOf(options.root), new WorkspaceDirectory(options.root));
+    this.store = DocStore.open(docDirOf(options.root), new WorkspaceDirectory(options.root), options.log);
     this.people = DocPeople.open(this.store);
   }
 
@@ -192,7 +192,30 @@ export class DocHost {
 
   // ---- reads ----
 
+  /**
+   * Reads the doc again when another process wrote it (`docs/scripts/cli.mjs` in a folder this server holds open, which
+   * its store cannot hear of otherwise), and tells the open pages what changed. Called on every page request and by the
+   * folder's watch, so a write made outside never leaves the pages or the agent reading a doc that is no longer there.
+   */
+  rescan(): void {
+    const sync = this.store.syncFromDisk();
+    if (!sync) return;
+    // A tab that went back, or another doc in the folder: what the pages hold cannot be patched into step. They take
+    // their session and read again (`DocClient.reconnected`), which is what a reconnect sends too.
+    if (sync.replaced || sync.tabs.some((tab) => tab.rev < tab.before)) this.options.emit({ kind: 'stream' });
+    if (sync.replaced || sync.manifest || sync.structure) this.options.emit({ kind: 'project', project: this.projectOf() });
+    if (sync.enums) this.options.emit({ kind: 'enums', enums: this.enums() });
+    // The CLI writes as the agent: the pages show the change as theirs over the owner's name.
+    for (const tab of sync.tabs) if (tab.rev > tab.before) this.options.emit({ kind: 'tab', tab: tab.id, rev: tab.rev, by: 'agent' });
+  }
+
   project(): DocProject {
+    this.rescan();
+    return this.projectOf();
+  }
+
+  /** The doc as it stands, without reading the files again (`announce` says a change it just made). */
+  private projectOf(): DocProject {
     const { manifest } = this.store;
     return {
       id: this.store.id,
@@ -230,10 +253,11 @@ export class DocHost {
 
   /** A page's session: made once per connection, kept while it holds one (a reader gets none). */
   session(client: string, viewer: Viewer): DocSessionResponse {
+    this.rescan();
     const me = { id: viewer.id, name: viewer.name };
     // A person's name as they go by now, for the versions and suggestions their id is on.
     if (viewer.role !== 'viewer') this.people.remember(viewer.id, viewer.name);
-    const base = { me, writable: canEdit(viewer.role), commentable: viewer.role !== 'viewer', project: this.project(), people: this.people.all() };
+    const base = { me, writable: canEdit(viewer.role), commentable: viewer.role !== 'viewer', project: this.projectOf(), people: this.people.all() };
     if (!canEdit(viewer.role)) return { sess: null, next: 0, ...base };
     const held = this.sessions.get(client);
     if (held && held.who !== viewer.id) throw new DocRequestError(403, 'not_writer', 'The connection belongs to another viewer.');
@@ -264,12 +288,14 @@ export class DocHost {
   }
 
   read(tab: string, viewer: Viewer): DocTabResponse {
+    this.rescan();
     const tabId = this.tabOf(tab);
     const doc = this.store.doc(tabId);
     return { tab: tabId, rev: doc.rev, doc: docToDisk(doc) as unknown as DocJsonObject, suggestions: this.suggestions(doc, viewer.id) };
   }
 
   history(tab: string): DocHistoryResponse {
+    this.rescan();
     const tabId = this.tabOf(tab);
     const versions = [...(this.store.history(tabId)?.versions ?? [])].reverse().map((version) => ({
       rev: version.rev,
@@ -282,6 +308,7 @@ export class DocHost {
   }
 
   version(tab: string, rev: number): DocVersionResponse {
+    this.rescan();
     const tabId = this.tabOf(tab);
     const doc = this.store.snapshot(tabId, rev) ?? this.firstSaved(tabId, rev);
     if (!doc) throw new DocRequestError(404, 'not_found', `This tab keeps no version at rev ${rev}.`);
@@ -297,6 +324,7 @@ export class DocHost {
   }
 
   restore(tab: string, rev: number, ifRev: number | undefined, viewer: Viewer): DocRestoreResponse {
+    this.rescan();
     if (!canEdit(viewer.role)) throw new DocRequestError(403, 'not_writer', 'Only editors can restore a version.');
     if (this.store.manifest.locked) throw new DocRequestError(409, 'locked', LOCKED_WORDS);
     const tabId = this.tabOf(tab);
@@ -318,6 +346,7 @@ export class DocHost {
 
   /** A page's call. A call sent again with the same `opId` gets the first answer back when that one was allowed. */
   call(request: DocCallRequest, client: string, viewer: Viewer): DocCallAnswer {
+    this.rescan();
     const opId = typeof request.opId === 'string' && request.opId ? request.opId : '';
     const replayKey = JSON.stringify([viewer.id, viewer.role, opId]);
     if (opId && canEdit(viewer.role)) {
@@ -352,7 +381,7 @@ export class DocHost {
     if (member.verb === 'read' && object === 'node') return this.readNode(id, payload, viewer);
     // The deleted tabs (`payload.kind: 'deleted'`) are for those who can restore them.
     if (member.verb === 'read' && object === 'project' && payload.kind === 'deleted' && !canEdit(viewer.role)) return deny('not_writer', 'Only editors can see and restore deleted tabs.');
-    if (member.verb === 'read' && object === 'project' && payload.kind !== 'deleted') return { verdict: 'allow', value: this.project() as unknown as DocJsonObject };
+    if (member.verb === 'read' && object === 'project' && payload.kind !== 'deleted') return { verdict: 'allow', value: this.projectOf() as unknown as DocJsonObject };
     if (member.verb === 'update' && object === 'node') return this.writeNode(id, payload, request.sess, client, viewer, opId);
     if (!canEdit(viewer.role) && member.verb !== 'read') return deny('not_writer', 'This link cannot edit the doc.');
     const session = this.sessionFor(request.sess, client, viewer) ?? (member.verb === 'read' ? { sess: 'read', next: 0 } : null);
@@ -460,6 +489,7 @@ export class DocHost {
 
   /** A call by the agent (the CLI's while the doc is open): the open pages hear its edits as the agent's. */
   agentCall(call: unknown): CallOutcome {
+    this.rescan();
     const before = new Map(this.store.tabIds().map((tabId) => [tabId, this.store.doc(tabId)] as const));
     const outcome = runCall(this.store, call, this.options.owner);
     if (outcome.changes) this.announce(outcome.changes, { by: 'agent', touched: touchedBlocks(before, this.store, outcome.changes.tabs ?? []) });
@@ -468,6 +498,7 @@ export class DocHost {
 
   /** The agent's birth of the doc on the blank one opening its folder made: the pages see it at once. */
   agentBirth(call: unknown): CallOutcome {
+    this.rescan();
     const before = new Map(this.store.tabIds().map((tabId) => [tabId, this.store.doc(tabId)] as const));
     const outcome = rebirth(this.store, call, this.options.owner);
     if (outcome.changes) this.announce(outcome.changes, { by: 'agent', touched: touchedBlocks(before, this.store, outcome.changes.tabs ?? []) });
@@ -498,6 +529,6 @@ export class DocHost {
       );
     }
     if (changes.enums?.length) this.options.emit({ kind: 'enums', enums: this.enums(changes.enums) });
-    if (changes.project) this.options.emit({ kind: 'project', project: this.project() });
+    if (changes.project) this.options.emit({ kind: 'project', project: this.projectOf() });
   }
 }

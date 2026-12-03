@@ -99,6 +99,7 @@ import { SHEET_ACTIONS, SheetsCommandError, assertSheetFor, isSheetsCommand, run
 import { DOC_API, type DocCallRequest, type DocHistoryRequest, type DocReadRequest, type DocRestoreRequest, type DocSessionRequest, type DocVersionRequest } from '@open-artifact/runtime/doc-api';
 import { DocHost, DocRequestError } from './docs/host.ts';
 import { DOC_ACTIONS, type DocActionName, isDocAction, runDocAction } from './docs/actions.ts';
+import { DOC_DIR } from './docs/store.ts';
 import { exportDocFile, importDocFile, DocTransferError } from './docs/transfer.ts';
 import { formatOf } from './docs/import.ts';
 import { SAMPLE_ROUTES, handleSample, sampleApiOf } from './sample.ts';
@@ -108,6 +109,12 @@ export const SERVER_VERSION = '0.1.0';
 
 /** How long the agent counts as busy after it changed a file, ms. */
 const BUSY_MS = 8_000;
+
+/** How long a doc's folder settles after a write before its store reads the files again, ms (a write lands on two files). */
+const DOC_WATCH_MS = 50;
+
+/** How often a doc's folder is read again where watching it is not available, ms (the step `SheetStore` polls at). */
+const DOC_POLL_MS = 1_000;
 
 /** Largest upload, bytes. */
 const MAX_UPLOAD = 25 * 1024 * 1024;
@@ -463,6 +470,10 @@ class OpenArtifact {
   watcher: FSWatcher | null = null;
   rescanTimer: NodeJS.Timeout | null = null;
   statusTimer: NodeJS.Timeout | null = null;
+  /** A doc's folder watched for another process's writes (`docs/scripts/cli.mjs`): its store reads them again. */
+  docWatcher: FSWatcher | null = null;
+  /** The wait between a write to a doc's folder and its store reading the files, ms. */
+  docTimer: NodeJS.Timeout | null = null;
   /** `watch: 'events'`: the one-shot of the next status change that comes with time (`scheduleStatusDeadline`). */
   deadline: NodeJS.Timeout | null = null;
   /** `watch: 'events'`: watching started (a status timer is not the sign of it there). */
@@ -941,8 +952,15 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
   };
 
   /** Compares the folder with the last listing; pushes changes made outside the page. */
-  const rescan = (artifact: OpenArtifact): Promise<void> =>
-    artifact.run(async () => {
+  const rescan = async (artifact: OpenArtifact): Promise<void> => {
+    // A doc's pages hear its writes as doc frames: its own store reads the files again, while the folder's listing
+    // would hash the whole `doc/` for `files` frames those pages never listen to.
+    if (artifact.doc) {
+      artifact.doc.rescan();
+      await refreshStatus(artifact);
+      return;
+    }
+    await artifact.run(async () => {
       const next = await artifact.store.list();
       const changes: Record<string, string | null> = {};
       for (const [path, entry] of Object.entries(next)) if (artifact.listing[path]?.sha256 !== entry.sha256) changes[path] = entry.sha256;
@@ -955,6 +973,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       await artifact.history?.recordFiles(Object.keys(changes), HISTORY_AGENT);
       await refreshStatus(artifact);
     });
+  };
 
   const scheduleRescan = (artifact: OpenArtifact): void => {
     if (artifact.rescanTimer) clearTimeout(artifact.rescanTimer);
@@ -964,12 +983,57 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     }, 150);
   };
 
+  /** Whether `artifact` is still the open one: a page may have left and closed it while a watcher fired. */
+  const stillOpen = (artifact: OpenArtifact): boolean => byId.get(artifact.id) === artifact;
+
+  /**
+   * Notices what another process writes to a doc: `docs/scripts/cli.mjs` opens a store of its own when no server answers
+   * it, and a doc's store cannot hear of a write it did not make. The folder's watch in `events` mode, else a poll.
+   */
+  const startDocWatching = (artifact: OpenArtifact): void => {
+    if (eventsMode) {
+      try {
+        const watcher = watch(join(artifact.root, DOC_DIR), { recursive: true }, () => scheduleDocRescan(artifact));
+        watcher.on('error', () => undefined);
+        artifact.docWatcher = watcher;
+        // A change made while the OS arms the watch is never reported: rescan once it surely is (`ARM_RESCAN_MS`).
+        for (const ms of ARM_RESCAN_MS) setTimeout(() => artifact.docWatcher === watcher && scheduleDocRescan(artifact), ms).unref?.();
+        artifact.watching = true;
+        return;
+      } catch (error) {
+        log(`${artifact.id}: cannot watch ${DOC_DIR}/ (${error instanceof Error ? error.message : String(error)}); polling it`);
+      }
+    }
+    let ticks = 0;
+    artifact.statusTimer = setInterval(() => {
+      if (!stillOpen(artifact) || !artifact.doc) return;
+      artifact.doc.rescan();
+      // The agent's status comes with time, not with a write: once every third second, as it did before.
+      if (ticks++ % 3 === 0) refreshStatus(artifact).catch(() => undefined);
+    }, DOC_POLL_MS);
+  };
+
+  /** Reads a doc's files again once its folder has been quiet for `DOC_WATCH_MS`: one write lands on several files. */
+  const scheduleDocRescan = (artifact: OpenArtifact): void => {
+    if (artifact.docTimer) clearTimeout(artifact.docTimer);
+    artifact.docTimer = setTimeout(() => {
+      artifact.docTimer = null;
+      if (!stillOpen(artifact) || !artifact.doc) return;
+      rescan(artifact).catch((error) => log(`rescan failed: ${String(error)}`));
+    }, DOC_WATCH_MS);
+  };
+
   /** Starts watching while at least one page is connected. */
   const startWatching = async (artifact: OpenArtifact): Promise<void> => {
     if (artifact.watcher || artifact.statusTimer || artifact.watching) return;
     if (artifact.sheet || artifact.doc) {
-      // A Sheet's or a doc's files change only through its store or host, which tells the pages itself. In events
-      // mode the status is told when it changes (`refreshStatus`, `agentChanged`), not polled.
+      // A Sheet's files change only through its store, which tells the pages itself. A doc's do not: the CLI writes
+      // them with a store of its own. In events mode the status is told when it changes (`refreshStatus`,
+      // `agentChanged`), not polled.
+      if (artifact.doc) {
+        startDocWatching(artifact);
+        return;
+      }
       if (eventsMode) artifact.watching = true;
       else artifact.statusTimer = setInterval(() => refreshStatus(artifact).catch(() => undefined), 3_000);
       return;
@@ -1008,6 +1072,10 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     artifact.watching = false;
     artifact.watcher?.close();
     artifact.watcher = null;
+    artifact.docWatcher?.close();
+    artifact.docWatcher = null;
+    if (artifact.docTimer) clearTimeout(artifact.docTimer);
+    artifact.docTimer = null;
     if (artifact.statusTimer) clearInterval(artifact.statusTimer);
     artifact.statusTimer = null;
     if (artifact.rescanTimer) clearTimeout(artifact.rescanTimer);
@@ -1298,6 +1366,9 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         if (req.method !== 'GET') throw new HttpError(405, 'invalid', 'GET required.');
         // A PDF prints in Chrome on the server's computer.
         if (hosting && url.searchParams.get('format') === 'pdf') throw unsupported('A PDF export');
+        // The doc's files may have been written by another process since this page last asked (the CLI): an export is
+        // made from the disk's doc, not from a copy older than it (`DocHost.rescan` runs on the calls, not on this).
+        doc.rescan();
         const owner = ownerOf(artifact.id);
         const file = await exportDocFile(doc.store, { id: owner.id, name: owner.name }, url.searchParams);
         return send(res, 200, file.bytes, file.mime, {
@@ -1309,6 +1380,9 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       if (req.method !== 'POST') throw new HttpError(405, 'invalid', 'POST only.');
       if (route === DOC_API.importFile) {
         if (!canEdit(who.role)) throw new HttpError(403, 'not_writer', 'Only editors can import a file.');
+        // Another process may have added a tab (the CLI): importing into a copy older than the disk would write its
+        // manifest back without that tab.
+        doc.rescan();
         const bytes = await readBody(req, MAX_UPLOAD);
         // A host that cannot read PDFs says so, and how to get the PDF in all the same.
         if (hosting?.pdfImport === false && isPdfImport(url.searchParams.get('name') ?? '', bytes)) {

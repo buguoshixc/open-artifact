@@ -209,6 +209,22 @@ interface SessionsFile {
   cli?: string;
 }
 
+/** What {@link DocStore.syncFromDisk} found another process changed. */
+export interface DocSync {
+  /** The doc's own record: its name, head, updated time, display record or lock. */
+  manifest: boolean;
+  /** The tabs: one added, removed, renamed, moved or nested. */
+  structure: boolean;
+  /** The dropdown lists. */
+  enums: boolean;
+  /** Another doc took the folder's place (its `id` differs): everything held was dropped and is read from disk again. */
+  replaced: boolean;
+  /** Tabs whose content changed, with their rev now and the one held. */
+  tabs: { id: string; rev: number; before: number }[];
+  /** Tabs the manifest no longer lists. */
+  removed: string[];
+}
+
 const MAX_PAGE_SESSIONS = 200;
 
 export class StoreError extends Error {
@@ -274,6 +290,16 @@ function writeAtomic(file: string, text: string): void {
 }
 const writeJson = (file: string, value: unknown) => writeAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
 
+/** A value as JSON with its object keys in order, so two readings of the same record compare equal. */
+function stableJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : item,
+  );
+}
+const sameJson = (a: unknown, b: unknown): boolean => stableJson(a) === stableJson(b);
+
 export const isDocFolder = (root: string) => fs.existsSync(path.join(root, MANIFEST_FILE));
 
 export class DocStore {
@@ -288,16 +314,24 @@ export class DocStore {
   /** An open transaction: what to put back if it fails (begin / commit / rollback). */
   private nested = 0;
   private txn: { manifest: string; sessions: string; counters: Map<string, number>; files: Map<string, string | null>; group?: string } | null = null;
+  /**
+   * Each of the doc's files as this store last read or wrote it (size and mtime): a file that no longer matches is
+   * another writer's, which {@link syncFromDisk} reads. Our own writes are stamped as they land, so they never are.
+   */
+  private stamps = new Map<string, { mtimeMs: number; size: number }>();
+  /** Where a file that cannot be read is said. */
+  readonly log: (line: string) => void;
 
-  private constructor(root: string, manifest: Manifest, sessions: SessionsFile, files: WorkspaceDirectory) {
+  private constructor(root: string, manifest: Manifest, sessions: SessionsFile, files: WorkspaceDirectory, log: (line: string) => void) {
     this.root = root;
     this.files = files;
     this.manifest = manifest;
     this.sessionsFile = sessions;
+    this.log = log;
   }
 
   /** Opens the doc in `root`. */
-  static open(root: string, files?: WorkspaceDirectory): DocStore {
+  static open(root: string, files?: WorkspaceDirectory, log?: (line: string) => void): DocStore {
     root = path.resolve(root);
     const file = path.join(root, MANIFEST_FILE);
     let manifest: Manifest;
@@ -316,7 +350,7 @@ export class DocStore {
       sessions = JSON.parse(fs.readFileSync(files.resolve(path.join(root, SESSIONS_FILE)), 'utf8')) as SessionsFile;
       sessions.sessions ??= {};
     } catch {}
-    return new DocStore(root, manifest, sessions, files);
+    return new DocStore(root, manifest, sessions, files, log ?? (() => undefined));
   }
 
   readPeople(): unknown {
@@ -337,7 +371,7 @@ export class DocStore {
     fs.mkdirSync(root, { recursive: true });
     const now = new Date().toISOString();
     const manifest: Manifest = { format: DOC_FORMAT, version: 1, id: randomUUID(), name, created: now, updated: now, head: 1, tabs: {}, enums: {} };
-    const store = new DocStore(root, manifest, { sessions: {} }, files ?? new WorkspaceDirectory(root));
+    const store = new DocStore(root, manifest, { sessions: {} }, files ?? new WorkspaceDirectory(root), () => undefined);
     const session = store.cliSession();
     const tabs = fill(store, session);
     if (tabs.length === 0) throw new StoreError('NO_TABS', 'A doc has at least one tab.');
@@ -454,14 +488,18 @@ export class DocStore {
     }
     this.docs.clear();
     this.histories.clear();
+    // The files were put back as they were: none of them is another writer's change to read.
+    this.stamps.clear();
     this.saveManifest();
-    writeJson(this.files.resolve(path.join(this.root, SESSIONS_FILE), false), this.sessionsFile);
+    this.saveSessions();
   }
 
   /** Writes a tab file, remembering what it held when a transaction is open. */
   private writeTab(file: string, value: unknown): void {
     this.remember(file);
     writeJson(this.files.resolve(file, false), value);
+    // A tab's own file is stamped as this store writes it: the next sync must not read it back as another writer's.
+    if (path.dirname(file) === path.join(this.root, TABS_DIR)) this.stamp(file);
   }
 
   private remember(file: string): void {
@@ -626,6 +664,7 @@ export class DocStore {
       fs.mkdirSync(path.dirname(bin), { recursive: true });
       fs.renameSync(this.files.resolve(file, false), bin);
     } catch {}
+    this.stamp(file);
     this.touch();
   }
 
@@ -737,6 +776,7 @@ export class DocStore {
     this.remember(bin);
     this.remember(file);
     fs.renameSync(this.files.resolve(bin, false), this.files.resolve(file, false));
+    this.stamp(file);
     this.docs.delete(id);
     restored.push(id);
     if (this.manifest.deleted) {
@@ -837,7 +877,178 @@ export class DocStore {
   }
 
   saveManifest(): void {
-    writeJson(this.files.resolve(path.join(this.root, MANIFEST_FILE), false), this.manifest);
+    const file = path.join(this.root, MANIFEST_FILE);
+    writeJson(this.files.resolve(file, false), this.manifest);
+    this.stamp(file);
+  }
+
+  // ---- another writer: reading the files again ----
+
+  /**
+   * Reads the doc's files again, for what another process wrote there: without a server answering, the CLI opens a
+   * store of its own on the same folder, so a doc held open here can be written under it. Answers what changed; null
+   * when nothing did, when a file cannot be read (a writer's half-written one) or when a transaction is open, whose
+   * change is not on disk yet. Synchronous and never throwing: it is called on every page's request.
+   */
+  syncFromDisk(): DocSync | null {
+    // A transaction holds a change that has not reached the disk: reading the files under it would undo that change.
+    if (this.txn) return null;
+    try {
+      return this.syncLocked();
+    } catch (error) {
+      this.log(`reading ${this.root} again failed: ${(error as Error).message}`);
+      return null;
+    }
+  }
+
+  private syncLocked(): DocSync | null {
+    const manifestFile = path.join(this.root, MANIFEST_FILE);
+    const reread = !this.unchanged(manifestFile);
+    const disk = reread ? this.readManifest() : this.manifest;
+    if (!disk) return null;
+    // Another doc took the folder's place (a copy written over it): nothing held is this doc's, so all is read again.
+    if (disk.id !== this.manifest.id) {
+      this.log(`${MANIFEST_FILE} holds another doc (${disk.id}); reading ${this.root} again`);
+      this.manifest = disk;
+      this.docs.clear();
+      this.histories.clear();
+      this.stamps.clear();
+      this.mergeSessions();
+      return { manifest: true, structure: true, enums: true, replaced: true, tabs: [], removed: [] };
+    }
+    const sync: DocSync = { manifest: false, structure: false, enums: false, replaced: false, tabs: [], removed: [] };
+    if (reread) {
+      sync.structure = !sameJson(this.manifest.tabs, disk.tabs) || !sameJson(this.manifest.deleted, disk.deleted);
+      sync.enums = !sameJson(this.manifest.enums, disk.enums);
+      sync.manifest = !sameJson(
+        { name: this.manifest.name, head: this.manifest.head, updated: this.manifest.updated, display: this.manifest.display, locked: this.manifest.locked },
+        { name: disk.name, head: disk.head, updated: disk.updated, display: disk.display, locked: disk.locked },
+      );
+      // A tab the manifest no longer lists is gone, whether its content was read here or not.
+      for (const id of Object.keys(this.manifest.tabs))
+        if (!disk.tabs[id]) {
+          sync.removed.push(id);
+          this.docs.delete(id);
+          this.histories.delete(id);
+          this.stamps.delete(this.tabFile(id));
+        }
+      this.manifest = disk;
+    }
+    sync.tabs = this.rereadTabs();
+    this.mergeSessions();
+    return sync.manifest || sync.structure || sync.enums || sync.tabs.length || sync.removed.length ? sync : null;
+  }
+
+  /** The manifest as it stands on disk, kept as {@link open} keeps it; null when it is not a readable docs manifest. */
+  private readManifest(): Manifest | null {
+    const file = path.join(this.root, MANIFEST_FILE);
+    try {
+      const disk = JSON.parse(fs.readFileSync(this.files.resolve(file), 'utf8')) as Manifest;
+      if (disk.format !== DOC_FORMAT || typeof disk.tabs !== 'object' || !disk.tabs) {
+        this.log(`${file} is not a docs manifest; keeping the one held`);
+        return null;
+      }
+      disk.enums ??= {};
+      disk.head ??= 1;
+      this.stamp(file);
+      return disk;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.log(`${file} is not readable JSON (${(error as Error).message}); keeping the one held`);
+      return null;
+    }
+  }
+
+  /**
+   * Reads the tab files whose size or mtime changed since this store last read or wrote them, replacing the content it
+   * held; answers the tabs whose rev differs (a file that cannot be read is left for the next sync).
+   */
+  private rereadTabs(): DocSync['tabs'] {
+    const changed: DocSync['tabs'] = [];
+    for (const id of Object.keys(this.manifest.tabs)) {
+      const file = this.tabFile(id);
+      const stamp = this.statOf(file);
+      if (!stamp) continue;
+      const known = this.stamps.get(file);
+      if (known && known.mtimeMs === stamp.mtimeMs && known.size === stamp.size) continue;
+      const before = this.docs.get(id);
+      // Nothing of this tab is held: the next read comes from the file, so there is nothing of it to put right.
+      if (!before) {
+        this.stamps.set(file, stamp);
+        continue;
+      }
+      let doc: DocState;
+      try {
+        doc = docFromDisk(JSON.parse(fs.readFileSync(this.files.resolve(file), 'utf8')) as DiskDoc);
+      } catch {
+        continue;
+      }
+      this.stamps.set(file, stamp);
+      this.docs.set(id, doc);
+      // Its versions may have been written too: the tab's history is read again rather than trusted.
+      this.histories.delete(id);
+      if (doc.rev !== before.rev) changed.push({ id, rev: doc.rev, before: before.rev });
+    }
+    return changed;
+  }
+
+  /**
+   * Merges the sessions file another process wrote with the ones held: a counter never goes back (a page makes its ids
+   * from it), a session only the disk knows is kept, and the CLI keeps writing with the session it had.
+   */
+  private mergeSessions(): void {
+    const file = path.join(this.root, SESSIONS_FILE);
+    if (this.unchanged(file)) return;
+    let disk: SessionsFile;
+    try {
+      disk = JSON.parse(fs.readFileSync(this.files.resolve(file), 'utf8')) as SessionsFile;
+      if (!disk || typeof disk !== 'object' || !disk.sessions || typeof disk.sessions !== 'object') return;
+    } catch {
+      // Half-written, or gone: what is held stays, and the next sync reads it.
+      return;
+    }
+    const cli = disk.cli ?? this.sessionsFile.cli;
+    const sessions: SessionsFile = { sessions: { ...disk.sessions }, ...(cli ? { cli } : {}) };
+    for (const [sess, record] of Object.entries(this.sessionsFile.sessions)) {
+      const kept = sessions.sessions[sess];
+      if (!kept) sessions.sessions[sess] = record;
+      else if (kept.next < record.next) kept.next = record.next;
+    }
+    for (const [sess, session] of this.live) {
+      const record = (sessions.sessions[sess] ??= { next: 0, kind: this.sessionsFile.sessions[sess]?.kind ?? 'page', created: new Date().toISOString() });
+      if (record.next < session.next) record.next = session.next;
+      session.next = record.next;
+    }
+    this.stamp(file);
+    this.sessionsFile = sessions;
+  }
+
+  /** A tab's content file (`<doc>/tabs/<tab>.json`). */
+  private tabFile(tabId: string): string {
+    return path.join(this.root, TABS_DIR, `${tabId}.json`);
+  }
+
+  /** Records `file` as this store last read or wrote it (a file that is gone has no stamp). */
+  private stamp(file: string): void {
+    const stamp = this.statOf(file);
+    if (stamp) this.stamps.set(file, stamp);
+    else this.stamps.delete(file);
+  }
+
+  private statOf(file: string): { mtimeMs: number; size: number } | null {
+    try {
+      const stat = fs.statSync(this.files.resolve(file));
+      return { mtimeMs: stat.mtimeMs, size: stat.size };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether `file` is as this store last read or wrote it: another writer replaces the file, so its stamp differs. */
+  private unchanged(file: string): boolean {
+    const known = this.stamps.get(file);
+    if (!known) return false;
+    const stamp = this.statOf(file);
+    return !!stamp && stamp.mtimeMs === known.mtimeMs && stamp.size === known.size;
   }
 
   // ---- sessions ----
@@ -892,7 +1103,9 @@ export class DocStore {
       const record = this.sessionsFile.sessions[sess];
       if (record) record.next = session.next;
     }
-    writeJson(this.files.resolve(path.join(this.root, SESSIONS_FILE), false), this.sessionsFile);
+    const file = path.join(this.root, SESSIONS_FILE);
+    writeJson(this.files.resolve(file, false), this.sessionsFile);
+    this.stamp(file);
   }
 }
 

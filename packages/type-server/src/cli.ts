@@ -26,13 +26,14 @@
 
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, openSync } from 'node:fs';
+import { existsSync, openSync, realpathSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { clearAsking, clearWaiter, formatRequests, markAsking, markTaken, pending, touchWaiter, WAITER_HEARTBEAT_MS, agentPaths } from './agent.ts';
 import type { ReadyLine } from '@open-artifact/protocol';
+import { typeServerStateDir } from '@open-artifact/protocol/home';
 import { daemonFromEnv, envPort, typeServerEnv } from './daemon.ts';
 import { mimeOf } from './http.ts';
 import { createTypeServer, detectType, type OpenResult } from './server.ts';
@@ -98,9 +99,9 @@ class UsageError extends Error {}
 /* Local server discovery                                                     */
 /* -------------------------------------------------------------------------- */
 
-/** Where the standalone server records itself. */
+/** Where the standalone server records itself (`OPEN_ARTIFACT_STATE_DIR` is the folder a daemon names for a type). */
 function stateDir(): string {
-  return process.env.OPEN_ARTIFACT_TYPE_SERVER_HOME || join(homedir(), '.open-artifact');
+  return process.env.OPEN_ARTIFACT_TYPE_SERVER_HOME || process.env.OPEN_ARTIFACT_STATE_DIR || join(homedir(), '.open-artifact');
 }
 
 interface ServerRecord {
@@ -132,12 +133,29 @@ async function openArtifact<T>(record: ServerRecord, route: string, body?: unkno
 }
 
 /** The running server, or `null`. */
-async function liveServer(): Promise<ServerRecord | null> {
-  const record = await readRecord();
+async function liveServer(type?: TypeName): Promise<ServerRecord | null> {
+  return (await healthy(await readRecord())) ?? (type ? await healthy(await readTypeServerRecord(type)) : null);
+}
+
+/** `record` when its server answers its health route, else `null`. */
+async function healthy(record: ServerRecord | null): Promise<ServerRecord | null> {
   if (!record) return null;
   try {
     await openArtifact(record, 'health');
     return record;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The record a daemon-run type server leaves in its state folder (`<home>/servers/<type>/server.json`, see `cmdServe`):
+ * the daemon starts that server itself, so it is the one that has the artifact open. Its port and secret are not
+ * anywhere else the CLI could read them.
+ */
+async function readTypeServerRecord(type: TypeName): Promise<ServerRecord | null> {
+  try {
+    return JSON.parse(await readFile(join(typeServerStateDir(type), 'server.json'), 'utf8')) as ServerRecord;
   } catch {
     return null;
   }
@@ -188,7 +206,7 @@ async function typeOf(root: string, args: Args): Promise<TypeName> {
 async function cmdOpen(args: Args): Promise<void> {
   const root = artifactRoot(args);
   const type = await typeOf(root, args);
-  const record = (await liveServer()) ?? (await startServer(sharedPort(root)));
+  const record = (await liveServer(type)) ?? (await startServer(sharedPort(root)));
   const result = await openArtifact<OpenResult>(record, 'open', {
     root,
     type,
@@ -217,7 +235,7 @@ async function cmdShareDir(args: Args): Promise<number> {
   let record: ServerRecord | null = null;
   return cmdShare(root, args.flags, {
     open: async (at, port) => {
-      record = (await liveServer()) ?? (await startServer(port));
+      record = (await liveServer(type)) ?? (await startServer(port));
       return openArtifact<OpenResult>(record, 'open', { root: at, type });
     },
     share: (id, change) => shareCall(record!, id, change),
@@ -513,10 +531,24 @@ async function cmdSheet(command: string, argv: string[]): Promise<number> {
   }
 }
 
+/** Whether two folder paths name the same folder, as Windows writes it in either case. */
+function sameRoot(a: string, b: string): boolean {
+  const normalize = (dir: string): string => {
+    let full = resolve(dir);
+    try {
+      full = realpathSync(full);
+    } catch {
+      // A folder that is gone is compared as it was written.
+    }
+    return process.platform === 'win32' ? full.toLowerCase() : full;
+  };
+  return normalize(a) === normalize(b);
+}
+
 /** A doc's action through a running server that has the doc open, so its pages see the write at once; else `null`. */
 async function docActionThrough(record: ServerRecord, root: string, command: DocCommand): Promise<Record<string, unknown> | null> {
   const { artifacts } = await openArtifact<{ artifacts: { id: string; root: string }[] }>(record, 'list');
-  const open = artifacts.find((a) => a.root === root);
+  const open = artifacts.find((a) => sameRoot(a.root, root));
   if (!open) return null;
   const response = await fetch(new URL(`__open-artifact/actions/${command.name}`, record.url), {
     method: 'POST',
@@ -537,7 +569,7 @@ async function cmdDoc(name: DocsCommand, argv: string[]): Promise<number> {
     if (!dir || dir.startsWith('--')) throw new DocsCommandError('MISSING_FOLDER', `Pass the doc's folder: ${name} <dir>.`);
     const root = resolve(dir);
     const command = docCommandOf(name, argv.slice(1));
-    const record = await liveServer();
+    const record = await liveServer('docs');
     let body = record ? await docActionThrough(record, root, command) : null;
     if (!body) {
       const owner = { id: 'owner', name: process.env.OPEN_ARTIFACT_USER || 'You' };
@@ -590,7 +622,9 @@ async function cmdServe(args: Args): Promise<void> {
   const typeFlag = flag(args, 'type') ?? env.OPEN_ARTIFACT_TYPE;
   if (typeFlag && !isTypeName(typeFlag)) throw new UsageError(`Unknown type ${typeFlag}.`);
   const secret = env.OPEN_ARTIFACT_SECRET ?? randomBytes(24).toString('hex');
-  const record = args.flags.has('record');
+  // A daemon runs `serve` for a type in a state folder of its own (OPEN_ARTIFACT_STATE_DIR): the record written there is
+  // the only way the type's command line finds the server that has the artifact open, its port and secret being ours.
+  const record = args.flags.has('record') || !!process.env.OPEN_ARTIFACT_STATE_DIR;
   const idleMinutes = Number(flag(args, 'idle') ?? 15);
   let server: ReturnType<typeof createTypeServer> | null = null;
   const shutdown = async (code: number): Promise<never> => {

@@ -685,6 +685,43 @@ what the page shows is the server's documents with the page's own unsaved and un
   it (`listCollection` in `engine.ts`; `e2e/shell-save.test.mjs` (c)).
 - Whiteboard inks are ordered by `at`; `addInk` stamps one past the newest so a page with a slow clock still lands last.
 
+## Doc sync (`doc`)
+
+`docs` pages edit `<root>/doc/` through the runtime's `doc` capability (`packages/runtime/src/doc-api.ts`), kept by
+`DocStore` (`packages/type-server/src/docs/store.ts`) and held open by `DocHost` (`packages/type-server/src/docs/host.ts`).
+
+- **Two writers**: while a server has the doc open it is the writer, and every write lands on disk before it is
+  answered. The type's own command line (`artifact-types/docs/scripts/cli.mjs`, a bundled `packages/type-server`) opens
+  a store of its own when it finds no server, so the same `doc/` can be written under the one that holds it: the reason
+  the store reads the files again rather than trusting what it loaded.
+- **Reading again** (`DocStore.syncFromDisk`): with no transaction open (`begin` holds a change that is not on disk
+  yet), the store compares each file with the size and mtime it last read or wrote it with (`stamps`), rereads
+  `doc.json` and the tab files that changed, and answers what moved: `manifest` (name, head, updated, display, lock),
+  `structure` (tabs or deleted tabs), `enums`, `replaced` (another doc's `id` took the folder), the tabs whose `rev`
+  changed, and the tabs the manifest dropped. A file that cannot be read — a writer midway through one — is left for
+  the next pass. `doc/.sessions.json` is merged, never taken over: a counter never goes back (a page makes its ids from
+  it), a session only the disk knows is kept, and the CLI keeps the session it was writing with.
+- **Telling the pages** (`DocHost.rescan`): a changed head or tab list is a `project` frame, changed dropdown lists an
+  `enums` frame, a higher tab `rev` a `tab` frame (`by: "agent"`), and a `rev` that went back or a replaced doc a
+  `stream` frame, which makes the page take its session and read everything again (`DocClient.reconnected`). No frame
+  was added to `doc-api.ts`: a page that missed changes already answered `stream` that way. Every entry rescans first
+  (`session`, `read`, `history`, `version`, `restore`, `call`, `agentCall`, `agentBirth`, `project`), so neither a page
+  nor the agent reads a doc older than the disk; `announce` reads the project it just changed without rescanning.
+- **Noticing** (`startDocWatching` in `packages/type-server/src/server.ts`): a hosted server in `watch: 'events'` mode
+  watches `doc/` with `fs.watch` (recursive) and rescans 50 ms after the last write, since one write lands on two or
+  three files; otherwise — or when the watch cannot start (`logged`, as for a Sheet) — the folder is read again every
+  second while a page is connected. A doc does not take the folder's own listing path (`rescan`): hashing all of
+  `doc/` would only send `files` frames a doc's page does not listen to.
+- **Finding the server** (`packages/type-server/src/cli.ts`): a daemon-run type server writes `{pid, url, secret,
+  version}` to `<stateDir>/server.json` (mode 0600) when its state folder is named (`OPEN_ARTIFACT_STATE_DIR`, which the
+  daemon sets to `<open-artifact home>/servers/<type>`); the type's command line reads that record when the standalone
+  one is missing or unhealthy, and matches the folder by real path (case-folded on Windows). Finding nothing leaves it
+  writing the files itself, exactly as before. The home folder itself is resolved once, in
+  `packages/protocol/src/home.ts`.
+- **Guidance** (`packages/daemon/src/tools.ts`): with a doc open, the agent writes through the doc's actions
+  (`Artifact call`); `check`, `read`, `export` and `archive` only read and are safe as written; nothing under
+  `<root>/doc/` is ever edited by hand.
+
 ## Project file sync (`files`)
 
 `design` and `slides` keep their project as files under `<root>/project/`, saved and merged by editor-kit's

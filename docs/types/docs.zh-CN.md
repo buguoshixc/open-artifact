@@ -43,6 +43,7 @@
 
 - **类型 ID**：`docs`（`type_url: "open-artifact://type/docs"`）
 - **存储结构**：带块/字符 ID 的多标签页文档库，位于 `<root>/doc/`（`doc/doc.json`）。**严禁手动编辑 `<root>/doc/` 下的文件**，必须通过类型动作操作。
+- **文档打开期间**：持有该作品的服务器会在其他进程写入后重新读取 `doc/`。独立 CLI 的写入在能发现该服务器时会直接送进去（daemon 托管的服务器把地址写在 `<open-artifact home>/servers/docs/server.json`）；绕开服务器的写入，也会在页面或 agent 下一次读取前从磁盘读回，因此两边都不会读到过期副本。`check`、`read`、`export`、`archive` 只读，任何时候都可以直接跑；作品打开期间写文档请走该类型的动作（`Artifact call`）。
 
 ### 常用工作流与命令
 
