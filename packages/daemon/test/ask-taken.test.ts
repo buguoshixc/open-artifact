@@ -8,7 +8,7 @@ import { tempDir, until } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { artifactUrl, taskMessage, type DaemonState, type LibraryEvent, type SessionRef } from '@open-artifact/protocol';
+import { artifactUrl, taskMessage, type DaemonState, type LibraryEvent, type SessionRef, type TypeApiPresence } from '@open-artifact/protocol';
 import { readDaemon } from '../src/client.ts';
 import { startDaemon, type Daemon } from '../src/daemon.ts';
 import { Inbox } from '../src/inbox.ts';
@@ -68,13 +68,22 @@ async function waiting(name: string): Promise<{ id: string; owner: SessionRef }>
 
 const takenOf = (id: string) => events.filter((e) => e.type === 'wake/state' && e.artifactId === id && e.via === 'taken');
 
+/** The artifact's agent presence, as its type server reads it (the page's agent status comes from here). */
+async function presence(id: string): Promise<TypeApiPresence> {
+  const response = await fetch(`${state.url}/api/open-artifact.type.presence?id=${id}`, { headers: { authorization: `Bearer ${daemon.typeToken('design')}` } });
+  assert.equal(response.status, 200);
+  return (await response.json()) as TypeApiPresence;
+}
+
 test('a tool call that takes the waiting request sends wake/state taken for its artifact', async () => {
   const { id, owner } = await waiting('tool-call');
   await until(() => events.some((e) => e.type === 'wake/state' && e.artifactId === id && e.via === 'inbox'));
   assert.equal(takenOf(id).length, 0, 'not before the session takes it');
+  assert.equal((await presence(id)).taken, undefined, 'and nothing is counted before it does');
   const result = await daemon.tools.call('Artifact', { action: 'list' }, owner);
   assert.equal((result.messages as string[] | undefined)?.length, 1);
   await until(() => takenOf(id).length === 1);
+  assert.equal((await presence(id)).taken, 1, 'the pages count takes, so a queued request knows it went');
 });
 
 test('attaching (the Harness API) takes it too, and says so once', async () => {

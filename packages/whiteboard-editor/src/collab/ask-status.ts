@@ -4,9 +4,11 @@
  * A request is sent (`sending`), then the host either hands it to the agent
  * (`delivered`) or keeps it for later (`queued`). Once the agent claims
  * ground on the board with the request's claim key, the request is
- * `working`; when the agent deletes that claim it is `done`. A claim that
- * expires because the agent never deleted it ends the request as `stopped`,
- * and a request the host could not take is `failed`.
+ * `working`; when the agent deletes that claim it is `done`. A `queued`
+ * request the agent takes from its inbox is `delivered` as well, and a
+ * request its turn covered ends `done` when the agent goes idle. A claim
+ * that expires because the agent never deleted it ends the request as
+ * `stopped`, and a request the host could not take is `failed`.
  *
  * Pure: no stores, no DOM, so the transitions are unit-tested.
  */
@@ -92,10 +94,23 @@ export function askStatusAfterClaims(status: AskStatus, claimed: boolean, expire
 }
 
 /**
- * The status after the agent went idle. A request it had in hand but never
- * claimed ground for (it answered in the conversation instead) is done.
+ * The status after the owner session took what waited for this board from its inbox (`wake/state` `taken`, which the
+ * page hears as a higher `taken` in the agent's status): a request sent while the session was away is in its hands
+ * now. A request already delivered, or claimed ground, keeps its status: those say more than "it has it".
  */
-export function askStatusAfterIdle(status: AskStatus, claimed: boolean): AskStatus {
+export function askStatusAfterTaken(status: AskStatus): AskStatus {
+  return status === 'queued' ? 'delivered' : status;
+}
+
+/**
+ * The status after the agent went idle. A request it had in hand but never claimed ground for (it answered in the
+ * conversation instead) is done, and so is a queued one the turn covered: `covered` says this turn began after the
+ * request was made, so the session worked on this board since and answered the request on the way (an agent that
+ * takes requests without claiming, or a host that reports the take later than the turn). A queued request no turn
+ * covered still waits for its next turn.
+ */
+export function askStatusAfterIdle(status: AskStatus, claimed: boolean, covered: boolean): AskStatus {
   if (claimed || isAskSettled(status)) return status;
-  return status === 'delivered' || status === 'working' ? 'done' : status;
+  if (status === 'delivered' || status === 'working') return covered ? 'done' : status;
+  return status === 'queued' && covered ? 'done' : status;
 }

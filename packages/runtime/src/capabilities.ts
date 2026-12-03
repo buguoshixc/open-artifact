@@ -307,6 +307,12 @@ export interface AgentStatus {
   waitingForPerson?: boolean;
   /** A place the agent asked open pages to bring into view a moment ago (since 1.7.0). Left out: none. */
   shows?: AgentView;
+  /**
+   * How many times the owner session took what waited for this artifact from its inbox: a request the page sent while
+   * the session was away is in its hands once this number is higher than the last one the page saw. It only goes up,
+   * so no clock is compared. Left out: the host does not count them.
+   */
+  taken?: number;
 }
 
 /**

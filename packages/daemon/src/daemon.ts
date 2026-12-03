@@ -565,6 +565,12 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   private readonly shellOpens = new Map<string, ShellOpening>();
   private readonly watchers = new Map<string, { watcher: FSWatcher; stop: () => void }>();
   private readonly contentStamps = new Map<string, { at: number; value: string }>();
+  /**
+   * How many times each artifact's owner session took what waited for it from its inbox (`wake/state` `taken`). Pages
+   * compare the number with the last one they saw: higher means a request they sent while the session was away is in
+   * its hands, without either side comparing clocks. Kept while the daemon runs, as `busy` is.
+   */
+  private readonly wakesTaken = new Map<string, number>();
   /** Long actions the agent started, by `<type>:<task>`. */
   private readonly tasks = new Map<string, StartedTask>();
   /** Ends that came before their start was known (a quick task), by `<type>:<task>`. */
@@ -1243,6 +1249,11 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
 
   /** Sends an event to the Library event streams, subscribed adapters and type servers. */
   broadcast(event: LibraryEvent): void {
+    // What a page sent while the session was away is in the session's hands now: its pages hear the count in the
+    // artifact's presence (before the event goes out, so a type server refreshing on it reads the new number).
+    if (event.type === 'wake/state' && event.via === 'taken' && event.artifactId) {
+      this.wakesTaken.set(event.artifactId, (this.wakesTaken.get(event.artifactId) ?? 0) + 1);
+    }
     const line = `data: ${JSON.stringify(event)}\n\n`;
     for (const res of this.eventClients) res.write(line);
     this.harnesses?.broadcast(event);
@@ -2301,6 +2312,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
 
   private presenceOf(record: ArtifactRecord): TypeApiPresence {
     const live = this.harnesses.statusOf(record.owner);
+    const taken = this.wakesTaken.get(record.id) ?? 0;
     return {
       presence: live.live ? 'online' : record.owner ? 'offline' : 'none',
       canSend: true,
@@ -2308,6 +2320,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       busy: this.harnesses.workingOn(record.owner, record.id),
       agentName: this.agentNameOf(record),
       wakesIdle: this.harnesses.wakesIdle(record.owner?.harness),
+      ...(taken ? { taken } : {}),
     };
   }
 

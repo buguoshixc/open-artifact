@@ -27,6 +27,15 @@ test("agent status: the daemon's name for the agent, and whether an idle one is 
   assert.deepEqual(await agentStatus(root, null, false), { available: false, busy: false, name: 'Agent' });
 });
 
+test('agent status: how many of what waited for the artifact the session took from its inbox', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oa-agent-taken-'));
+  const daemon = { presence: async () => ({ presence: 'online', canSend: true, canSendSession: true, busy: false, agentName: 'Codex', taken: 2 }) } as unknown as TypeApi;
+  assert.deepEqual(await agentStatus(root, daemon, false), { available: true, busy: false, name: 'Agent' }, 'no artifact id: nothing to count');
+  assert.deepEqual(await agentStatus(root, daemon, false, 'art_taken'), { available: true, busy: false, name: 'Codex', taken: 2 });
+  const untouched = { presence: async () => ({ presence: 'online', canSend: true, canSendSession: true, busy: false, agentName: 'Codex' }) } as unknown as TypeApi;
+  assert.equal((await agentStatus(root, untouched, false, 'art_waits')).taken, undefined, 'left out until something is taken');
+});
+
 test('agent status: busy while the owner session runs a turn, before it writes anything', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oa-agent-running-'));
   const presence = (busy: boolean) => ({ presence: busy ? 'online' : 'offline', canSend: true, canSendSession: true, busy, agentName: 'Codex' });

@@ -29,6 +29,7 @@ import {
   askStatusAfterClaims,
   askStatusAfterIdle,
   askStatusAfterSend,
+  askStatusAfterTaken,
   isAskPending,
   isAskSettled,
   type AskStatus,
@@ -338,15 +339,29 @@ export function startAsks(): () => void {
     if (state.board.content.claimed !== previous.board.content.claimed) syncClaims();
   });
 
-  // The agent going idle settles what it had in hand without claiming.
+  // The agent going idle settles what it had in hand without claiming; the agent taking what waited for this board
+  // from its inbox (`taken` in its status, higher than last seen) says a request sent while it was away is in its
+  // hands now, so it stops saying it queues.
   let busySince = useAgent.getState().busy ? Date.now() : 0;
+  let seenTaken = useAgent.getState().taken ?? 0;
+  const settleTaken = (): void => {
+    for (const ask of useAsks.getState().asks.values()) {
+      const next = askStatusAfterTaken(ask.status);
+      if (next !== ask.status) patchAsk(ask.key, { status: next });
+    }
+  };
   const offAgent = useAgent.subscribe((state, previous) => {
+    const taken = state.taken ?? 0;
+    if (taken > seenTaken) {
+      seenTaken = taken;
+      settleTaken();
+    }
     if (state.busy && !previous.busy) busySince = Date.now();
     if (!state.busy && previous.busy) {
       const claimed = new Set((useBoard.getState().board.content.claimed ?? []).map((claim) => claim.key));
       for (const ask of useAsks.getState().asks.values()) {
-        if (ask.at > busySince) continue;
-        const next = askStatusAfterIdle(ask.status, claimed.has(ask.key));
+        // A request made after this turn began may not be what it answered: that one waits for the next turn.
+        const next = askStatusAfterIdle(ask.status, claimed.has(ask.key), ask.at <= busySince);
         if (next !== ask.status) patchAsk(ask.key, { status: next });
       }
     }

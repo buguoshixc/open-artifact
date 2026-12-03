@@ -13,6 +13,7 @@ import {
   askStatusAfterClaims,
   askStatusAfterIdle,
   askStatusAfterSend,
+  askStatusAfterTaken,
   isAskPending,
   isAskSettled,
 } from '../src/collab/ask-status.ts';
@@ -64,12 +65,26 @@ describe('ask statuses', () => {
     assert.equal(askStatusAfterClaims('done', true), 'done');
   });
 
-  it('is done when the agent goes idle without claiming ground', () => {
-    assert.equal(askStatusAfterIdle('delivered', false), 'done');
-    assert.equal(askStatusAfterIdle('working', false), 'done');
-    assert.equal(askStatusAfterIdle('working', true), 'working');
-    assert.equal(askStatusAfterIdle('queued', false), 'queued');
-    assert.equal(askStatusAfterIdle('failed', false), 'failed');
+  it('is delivered when the agent takes what waited for the board from its inbox', () => {
+    assert.equal(askStatusAfterTaken('queued'), 'delivered');
+    assert.equal(askStatusAfterTaken('delivered'), 'delivered');
+    assert.equal(askStatusAfterTaken('working'), 'working');
+    assert.equal(askStatusAfterTaken('done'), 'done');
+    assert.equal(askStatusAfterTaken('failed'), 'failed');
+  });
+
+  it('is done when the agent goes idle without claiming ground, if the turn covered the request', () => {
+    assert.equal(askStatusAfterIdle('delivered', false, true), 'done');
+    assert.equal(askStatusAfterIdle('working', false, true), 'done');
+    assert.equal(askStatusAfterIdle('working', true, true), 'working');
+    assert.equal(askStatusAfterIdle('queued', false, true), 'done', 'a queued request the turn covered is answered');
+    assert.equal(askStatusAfterIdle('failed', false, true), 'failed');
+  });
+
+  it('leaves a request made after the turn began waiting', () => {
+    assert.equal(askStatusAfterIdle('delivered', false, false), 'delivered');
+    assert.equal(askStatusAfterIdle('queued', false, false), 'queued', 'nothing said the agent took it');
+    assert.equal(askStatusAfterIdle('working', true, false), 'working');
   });
 });
 

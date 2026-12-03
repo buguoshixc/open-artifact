@@ -39,6 +39,11 @@ The daemon tries, in order:
    what waited goes to the session live), the daemon sends `wake/state` with `via: "taken"` for its artifact, and the
    page's Ask pane shows what the person sent there as delivered instead of waiting. When an adapter puts it back with
    `inbox.return`, `wake/state` says `via: "inbox"`: it waits in the inbox again.
+
+   The artifact's agent status also carries a `taken` count that only goes up (`AgentStatus.taken`, read from the
+   artifact's presence): an editor that sent a request while the session was away moves what it sent from waiting to
+   sent once the count is higher than the one it saw last, so no clock is compared. A request the agent's turn covered
+   ends settled when the agent goes idle, even without a claim.
 3. **Nudge.** When it went to the inbox and the harness's profile has a `nudge`, the daemon runs that command to start a
    turn in the idle session (Codex: `codex queue`; Antigravity: `agentapi send-message`). The turn's hook then hands over
    the messages.

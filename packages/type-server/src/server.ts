@@ -939,7 +939,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       status.name !== was.name ||
       status.wakesIdle !== was.wakesIdle ||
       status.waitingForPerson !== was.waitingForPerson ||
-      status.shows?.n !== was.shows?.n
+      status.shows?.n !== was.shows?.n ||
+      status.taken !== was.taken
     ) {
       artifact.agent = status;
       emit(artifact, 'agent', status);

@@ -344,6 +344,12 @@ export interface TypeApiPresence {
   agentName: string;
   /** false: an idle owner session is not woken; what is sent waits for its next turn. Left out: it is woken. */
   wakesIdle?: boolean;
+  /**
+   * How many times the owner session took what waited for this artifact from its inbox (`wake/state` `taken`). It only
+   * goes up: a page that sent a request while the session was away compares the number it saw last, and a higher one
+   * says the session has the request in hand. Left out: nothing was taken yet.
+   */
+  taken?: number;
 }
 
 /** Events of `GET /api/open-artifact.type.events?ids=<id,id>` (server-sent, `event:` is the type). */

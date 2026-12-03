@@ -270,7 +270,7 @@ export async function sendToAgent(options: {
 const PRESENCE_MS = 2_500;
 /** Above this many kept answers of one daemon, stale ones are dropped (a cloud host serves many artifacts). */
 const PRESENCES_KEPT = 256;
-type Said = { name?: string; wakesIdle?: boolean; running?: boolean };
+type Said = { name?: string; wakesIdle?: boolean; running?: boolean; taken?: number };
 type Presence = { at: number; value: Promise<Said> };
 /** Kept answers per daemon, then per artifact id: two daemons in one process never see each other's word. */
 const presences = new WeakMap<TypeApiLike, Map<string, Presence>>();
@@ -287,6 +287,7 @@ function presenceOf(daemon: TypeApiLike, id: string, now = Date.now()): Promise<
       ...(p.agentName ? { name: p.agentName } : {}),
       ...(typeof p.wakesIdle === 'boolean' ? { wakesIdle: p.wakesIdle } : {}),
       ...(p.busy === true ? { running: true } : {}),
+      ...(p.taken ? { taken: p.taken } : {}),
     }),
     () => ({}),
   );
@@ -301,10 +302,10 @@ export function forgetPresence(daemon: TypeApiLike, id?: string): void {
 }
 
 /**
- * The agent status the page shows; with the daemon and the artifact's id, the agent's own name and whether it is
- * woken. `changed`: the agent changed the artifact a moment ago. It is busy then, and for as long as the owner session
- * runs (the turn has started, though nothing is written yet). `changedAt`: when the agent last changed the artifact
- * (ms), which ends a wait on the person.
+ * The agent status the page shows; with the daemon and the artifact's id, the agent's own name, whether it is woken
+ * and how many of what waited for the artifact it took from its inbox. `changed`: the agent changed the artifact a
+ * moment ago. It is busy then, and for as long as the owner session runs (the turn has started, though nothing is
+ * written yet). `changedAt`: when the agent last changed the artifact (ms), which ends a wait on the person.
  */
 export async function agentStatus(root: string, daemon: TypeApiLike | null, changed: boolean, id?: string, changedAt = 0): Promise<AgentStatus> {
   const said = daemon && id ? await presenceOf(daemon, id) : {};
@@ -316,6 +317,7 @@ export async function agentStatus(root: string, daemon: TypeApiLike | null, chan
     name: said.name || 'Agent',
     ...(said.wakesIdle === false ? { wakesIdle: false } : {}),
     ...(asking ? { waitingForPerson: true } : {}),
+    ...(said.taken ? { taken: said.taken } : {}),
   };
 }
 
