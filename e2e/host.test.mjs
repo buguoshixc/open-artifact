@@ -218,6 +218,8 @@ describe('cloud host in Chrome', { skip: skip() }, () => {
     await clickOn(page, "document.querySelector('[aria-label=\"General access\"]')", 'General access');
     await clickOn(page, byText('Anyone with the link'), 'Anyone with the link');
     assert.ok(await page.waitFor("document.querySelector('[data-share-link=commenter]')?.title.includes('/s/')", 15000), 'the commenter link shows no address');
+    // Its own Copy link gives out the artifact's address, not an invite link: the panel says so under the button.
+    assert.ok(await page.waitFor("document.querySelector('[data-share-own-link]')?.innerText.startsWith('Needs a sign-in')", 15000), 'nothing under Copy link says the address needs a sign-in');
     const link = await page.evaluate("document.querySelector('[data-share-link=commenter]').title");
     assert.match(link, new RegExp(`^${app}/s/[A-Za-z0-9_-]{16,64}$`));
     assert.ok(!(await page.evaluate("document.querySelector('[data-share-link=commenter]').innerText")).includes('nobody can join'));

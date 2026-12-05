@@ -7,6 +7,7 @@ import {
   applyCloudChange,
   cloudAgentBadge,
   cloudAskLine,
+  cloudLinkLine,
   cloudSentLine,
   homeBootOf,
   isCloud,
@@ -163,6 +164,22 @@ describe('share requests', () => {
     assert.equal(isShared(view({ members: [] }), {}, null), false);
     assert.equal(isShared(view(), {}, null), true);
     assert.equal(isShared(view({ members: [], access: 'public' }), {}, { shared: false }), true);
+  });
+});
+
+describe("the address the panel's Copy link gives out", () => {
+  it('says who can open it, and warns once it is copied while only invite links let an outsider in', () => {
+    assert.deepEqual(cloudLinkLine({ access: 'restricted' }), { note: 'cloudLinkNoteRestricted', hint: null });
+    // "Anyone with the link": the address alone sends a visitor to the sign-in page, an invite link does not.
+    assert.deepEqual(cloudLinkLine({ access: 'link' }), { note: 'cloudLinkNoteLink', hint: 'cloudLinkHint' });
+    assert.deepEqual(cloudLinkLine({ access: 'public' }), { note: 'cloudLinkNotePublic', hint: null });
+  });
+
+  it('has every word in English and Chinese', () => {
+    const keys = ['cloudLinkNoteRestricted', 'cloudLinkNoteLink', 'cloudLinkNotePublic', 'cloudLinkHint'] as const;
+    for (const key of keys) assert.notEqual(translate('zh-CN', key), translate('en', key), key);
+    assert.equal(translate('en', 'cloudLinkNoteLink'), 'Needs a sign-in. An invite link lets an outside visitor in.');
+    assert.equal(translate('zh-CN', 'cloudLinkHint'), '已复制。这个地址需登录才能打开；外部访客请用邀请链接。');
   });
 });
 

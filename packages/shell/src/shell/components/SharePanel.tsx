@@ -54,7 +54,7 @@ import {
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Button, IconButton, Segmented, SelectInput, SwitchInput, TextInput, cn } from '@openartifactsai/ui';
 import { Avatar } from '../../components/Account.tsx';
-import { addMembersRequest, accessRequest, mayExport, memberRoleRequest, parseMembers, roleOf, settingRequest, showsRoleLinks } from '../../lib/cloud.ts';
+import { addMembersRequest, accessRequest, cloudLinkLine, mayExport, memberRoleRequest, parseMembers, roleOf, settingRequest, showsRoleLinks } from '../../lib/cloud.ts';
 import { ago, avatarColor, formatKind, initials, type FormatKind } from '../../lib/format.ts';
 import {
   autoText,
@@ -86,6 +86,7 @@ import {
   connectSite,
   copyShareLink,
   downloadArchive,
+  notify,
   sendToDestination,
   openConnect,
   openWebShareConfirm,
@@ -270,8 +271,11 @@ function Circle({ children, dim }: { children: ReactNode; dim?: boolean }) {
 const ROW = 'flex min-h-12 items-center gap-3 py-1';
 const PILL = 'border-transparent bg-surface-2 px-3 text-[13px] hover:bg-hover';
 
-/** "Copy link", then "Copied" in green for a moment. */
-function CopyButton({ which, url }: { which: string; url: string }) {
+/**
+ * "Copy link", then "Copied" in green for a moment. `hint`, when given, is a line said after the copy: what this link
+ * does for someone who is not signed in, while it matters.
+ */
+function CopyButton({ which, url, hint }: { which: string; url: string; hint?: MessageKey | null }) {
   const copied = useShell((state) => state.share.copied === which);
   return (
     <Button
@@ -280,7 +284,11 @@ function CopyButton({ which, url }: { which: string; url: string }) {
       icon={copied ? <Check className="size-3.5" /> : <Link className="size-3.5" />}
       className={cn(PILL, copied && 'text-success')}
       disabled={!url}
-      onClick={() => void copyShareLink(which, url)}
+      onClick={() =>
+        void copyShareLink(which, url).then((ok) => {
+          if (ok && hint) notify(t(hint));
+        })
+      }
     >
       {copied ? t('copied') : t('copyLink')}
     </Button>
@@ -1434,9 +1442,14 @@ function CloudShareTab({ view, cloud }: { view: ShareView; cloud: ShareCloudView
   const agent = useAgentName();
   const role = useShell((state) => roleOf(state.boot));
   const guests = sortedGuests(view);
+  // The address this copies is the artifact's own, not an invite link: the note says who can open it.
+  const line = cloudLinkLine(cloud);
   const copy = (
-    <div className="mt-4 flex justify-end">
-      <CopyButton which="cloud" url={cloud.url} />
+    <div className="mt-4 flex items-end justify-between gap-3">
+      <p data-share-own-link="" className="mb-0 min-w-0 flex-1 text-xs leading-snug text-fg-muted">
+        {t(line.note)}
+      </p>
+      <CopyButton which="cloud" url={cloud.url} hint={line.hint} />
     </div>
   );
   if (!cloud.canManage) {
@@ -1741,6 +1754,7 @@ function ExportTab() {
   const store = useShell.getState();
   if (view?.cloud) {
     const cloud = view.cloud;
+    const line = cloudLinkLine(cloud);
     return (
       <>
         <div className="mt-3.5 flex gap-3 rounded-[14px] bg-surface-2 p-4">
@@ -1754,8 +1768,11 @@ function ExportTab() {
                   {t('invitePeople')}
                 </Button>
               ) : null}
-              <CopyButton which="cloud" url={cloud.url} />
+              <CopyButton which="cloud" url={cloud.url} hint={line.hint} />
             </div>
+            <p data-share-own-link="" className="mb-0 mt-2.5 text-xs text-fg-muted">
+              {t(line.note)}
+            </p>
           </div>
         </div>
         <ExportRows />

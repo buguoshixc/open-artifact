@@ -327,6 +327,9 @@ A **Node** site that runs pages also keeps the types people publish to it (`open
   sign-in group.
 - General access is **restricted**, **anyone with the link** (a link that gives a role; people without an account
   join as a named guest) or **public** (anyone with the address can view, if the site allows it).
+- The Share panel's **Copy link** copies the artifact's own address (`/a/<id>`): it opens for people who sign in and
+  have a role, and for anyone on a public artifact. It carries no invite, so under **anyone with the link** it is the
+  **Invite links** (`/s/<token>`) that let someone without an account in.
 - **Site admins** are the emails in `OA_OWNERS`, plus whoever signs in with the **owner key**, a secret sign-in address
   for the person who runs the site. With `OA_OWNERS` empty, the first account ever made is an admin too.
 - **Who may sign up** (`OA_SIGNUP`): `invite` (default: people something was shared with), `owners-only`,

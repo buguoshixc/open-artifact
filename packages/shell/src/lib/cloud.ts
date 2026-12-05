@@ -340,6 +340,23 @@ export function showsRoleLinks(access: GeneralAccess): boolean {
   return access !== 'restricted';
 }
 
+/**
+ * What the panel's copy of the artifact's own address (`/a/<id>`, not an invite link) does for someone who is not
+ * signed in, as `note` under the copy button; and the `hint` to say again once it is copied, while general access is
+ * `link` ({@link showsRoleLinks}): the one mode where an outsider was meant to get in through a link, and the address
+ * alone sends them to the sign-in page.
+ */
+export function cloudLinkLine(cloud: Pick<ShareCloudView, 'access'>): { note: MessageKey; hint: MessageKey | null } {
+  switch (cloud.access) {
+    case 'public':
+      return { note: 'cloudLinkNotePublic', hint: null };
+    case 'link':
+      return { note: 'cloudLinkNoteLink', hint: 'cloudLinkHint' };
+    default:
+      return { note: 'cloudLinkNoteRestricted', hint: null };
+  }
+}
+
 /** The artifact is shared on the host: anyone named, or open past them. */
 export function isCloudShared(cloud: Pick<ShareCloudView, 'access' | 'members'>): boolean {
   return cloud.access !== 'restricted' || cloud.members.length > 0;

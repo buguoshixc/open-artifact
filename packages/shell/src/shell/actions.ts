@@ -41,7 +41,8 @@ import { useShell, type WebShareState } from './store.ts';
 import { onSampleUsed } from './usage-actions.ts';
 import { models as modelRoutes, modelsServed, onSiteModelEvent, siteModels, siteModelsLoaded } from '../lib/models-backend.ts';
 
-const notify = (title: string): void => {
+/** A one-line toast: how the Shell says what an action did (the Share panel says what a copied link does, too). */
+export const notify = (title: string): void => {
   toast.add({ title });
 };
 
